@@ -56,9 +56,8 @@ def category_boxes():
                    "doctor or dietitian.")
         boxes(allergies)
     with st.expander(f"Leave out whole categories ({n_c} ticked)", expanded=bool(n_c)):
-        st.caption("A tick removes every food with that in it (NEVO's recipes say what's in what), and in the realistic plan "
-                   "every dinner with it as an ingredient. Oil, salt, sugar, yeast and the like only stop being eaten as "
-                   "such: dinners keep their spoonful, or there would be almost nothing left to cook. A food in My foods "
+        st.caption("A tick removes every food with that in it (NEVO's recipes say what's in what), in plan mode from "
+                   "your recipes too: a part of a recipe with nothing left says so. A food in My foods "
                    "stays in whatever you tick. These are preferences: for an allergy, use the ticks above.")
         boxes(cats)
     return out
@@ -107,7 +106,7 @@ with st.form("foods_form", border=False):
         format_func=lambda k: f"{k} ({A.K.COUNT[k]})", key=f"foods_kinds_{ss.editor_v}",
         placeholder="e.g. pasta and noodles, rice, wheat flour",
         help="A kind is a group of similar foods (the kind column). Leaving one out is a ✗ on each of its foods, also the "
-             "ones this chain doesn't sell. In the realistic week the dinners made with them go too.")
+             "ones this chain doesn't sell. In plan mode they go from your recipes too.")
     cats = category_boxes()
     st.markdown(f"**{len(view)} foods**" + (f" matching '{q}'" if q else ""))
     edited = st.data_editor(view[cols + ["key"]], hide_index=True, width="stretch", height=620,

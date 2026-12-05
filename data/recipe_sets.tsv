@@ -1,0 +1,27 @@
+set	choices	note
+veg	group:veg | -kind:pickles	any vegetable (pickles left out)
+base	kind:onions, leek and garlic | n2742 | n884 | n31 | n557 | carrots	onion, leek, garlic, peppers, celery, carrot: the start of a sauce or soup
+tomato	tomatoes_tin | n2498 | tomato_paste | n2734 | n2732 | n2730	tinned, sieved or fresh tomatoes, tomato puree
+creamy	n2290 | tomatoes_tin | n2498 | kind:yoghurt | n2275 | n2276 | n1808	what makes a curry sauce: coconut milk, tomatoes, yoghurt, cream
+protein	group:legume | group:meat | group:fish | group:egg | kind:meat substitutes	pulses, meat, fish, eggs, tofu, tempeh, falafel
+legume	group:legume	beans, lentils, chickpeas, peas (tinned or dried)
+legume_dry	lentils_dry | split_peas | n117 | n1894 | n5505 | n118 | n839	dried pulses
+meat_extra	n1162 | n641 | n3002 | n1432 | kind:sausages and other meat | n785 | n784	smoked sausage, bacon, ham: a little meat in a soup or stamppot
+potato	kind:potatoes | kind:sweet potatoes and cassava	potatoes, sweet potatoes
+pasta	kind:pasta and noodles	pasta and noodles
+rice	kind:rice | -n5072	rice
+grains	kind:couscous, bulgur and other grains	couscous, bulgur, quinoa ...
+bread	kind:bread	bread
+flatbread	n5591 | n2790 | n1361 | kind:bread	wraps, pita, Turkish bread or other bread
+fat	kind:oils and frying fats | kind:butter | kind:margarine	oil, butter, margarine
+spread	kind:margarine | kind:butter	margarine, halvarine, butter
+topping	kind:peanut butter | kind:cheese | kind:cold cuts | kind:chocolate spreads and sprinkles | kind:jam | kind:sandwich salads | kind:hummus and tahini	what goes on a slice of bread
+cheese	kind:cheese	cheese
+milk	kind:milk | kind:plant drinks | kind:buttermilk and kefir | -n2290 | -n1464 | -n272 | -n281 | -milk_powder	milk, buttermilk, kefir and plant drinks
+dairy	kind:yoghurt | kind:quark	yoghurt and quark
+cereal	kind:oats and other flakes | kind:breakfast cereals and muesli	oats, muesli, cereal
+fruit	kind:apples and pears | kind:citrus fruit | kind:berries | kind:bananas | kind:other fruit | kind:dried fruit | -n158 | -n691 | -n179 | -n1182	fresh, frozen, tinned or dried fruit (no lemon or lime, no apple sauce)
+nuts	kind:peanuts | kind:nuts | kind:seeds | -n3378 | -n2345 | -n546	nuts, peanuts and seeds (no coated ones)
+salt	kind:salt	salt
+flour	kind:wheat flour | kind:other flour	flour
+egg	group:egg	eggs

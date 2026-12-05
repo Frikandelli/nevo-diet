@@ -1,0 +1,31 @@
+recipe	name	meals	cuisine	minutes	how	spices
+sandwiches	Sandwiches	breakfast,lunch	Dutch	5	Slices of bread with a spread and one or two toppings.	
+porridge	Porridge	breakfast,lunch		5	Oats cooked in the milk 4-5 minutes (2-3 in the microwave), fruit and seeds on top.	cinnamon
+yoghurt_bowl	Yoghurt or quark bowl	breakfast,lunch		3	Yoghurt or quark with muesli or oats, fruit and nuts on top.	cinnamon
+snacks	Fruit, nuts and a drink	snack		0	Between meals, whenever you like.	
+stamppot	Stamppot	dinner	Dutch	30	Boil the potatoes (with the vegetable if it needs cooking), mash with a splash of milk and the fat; stir raw greens in at the end.	pepper, nutmeg, mustard
+potatoes_veg	Potatoes, vegetables and meat, fish or pulses	dinner	Dutch	30	Boil the potatoes and the vegetables; fry, bake or heat the protein; a knob of fat on the vegetables.	pepper, nutmeg, parsley
+pea_soup	Split pea soup (snert)	dinner	Dutch	20	Simmer the split peas about an hour with the vegetables, potatoes in for the last 20 minutes. Cook a big pan: it freezes well.	bay leaf, thyme, celery leaf, pepper
+brown_beans	Brown beans with potatoes or rice	dinner	Dutch	25	Warm the beans with fried onion (and bacon); potatoes or rice and apple sauce or gherkins on the side.	bay leaf, paprika, pepper
+pancakes	Pancakes	dinner	Dutch	30	Whisk flour, milk and egg into a smooth batter and fry thin pancakes in a little fat; cheese, bacon or apple in the pan, or syrup on top.	cinnamon
+pasta_tomato	Pasta with tomato sauce	dinner	Italian	25	Soften onion and garlic in the oil, add the tomatoes, vegetables and protein, simmer 15 minutes; cheese on top.	garlic, oregano, basil, chili flakes
+minestrone	Minestrone	dinner	Italian	25	Soften onion in the oil, add vegetables, beans, tomatoes and water, simmer 30 minutes; small pasta in for the last 10. Cook a big pan.	garlic, oregano, bay leaf, pepper
+risotto	Risotto	dinner	Italian	35	Fry onion in the fat, stir in the rice, add hot water a ladle at a time for 20 minutes, then the vegetables and cheese. (Stock cubes are salt: use the Salt slot.)	pepper, thyme, garlic, parsley
+oven_pasta	Oven pasta	dinner	Italian	20	Mix cooked pasta with the tomatoes, vegetables and protein in an oven dish, cheese on top, 20 minutes at 200 °C.	oregano, garlic, basil
+macaroni	Dutch macaroni	dinner	Dutch	25	Fry onion with the mince, ham or pulses, add tomato puree and vegetables, mix with the cooked macaroni; cheese on top.	paprika, oregano, pepper
+fried_rice	Fried rice (nasi goreng)	dinner	Indonesian	25	Fry cold cooked rice with the vegetables and protein in a hot pan; a fried egg on top or stirred through.	garlic, ginger, sambal, curry powder, lime
+noodles	Noodle stir-fry (bami)	dinner	Indonesian	25	Cook the noodles or spaghetti, stir-fry the vegetables and protein, toss everything together.	garlic, ginger, sambal, five-spice
+curry	Curry with rice	dinner	Thai and Indian	30	Fry onion with the spices, add the vegetables, the protein and the coconut milk, tomatoes or yoghurt, simmer 15 minutes; rice on the side.	curry powder or paste, ginger, garlic, chili
+dal	Dal with rice or flatbread	dinner	Indian	20	Simmer lentils or split peas 25-40 minutes with the tomatoes and spices; fry onion and garlic in the fat and stir it through; rice or flatbread on the side.	cumin, turmeric, garam masala, garlic, ginger, chili
+chana	Chickpea curry (chana masala)	dinner	Indian	25	Fry onion, garlic and the spices, add tomatoes and chickpeas, simmer 15 minutes; rice on the side.	cumin, coriander, garam masala, ginger, chili
+aloo	Potato and vegetable curry (aloo gobi)	dinner	Indian	35	Fry potatoes and cauliflower (or other vegetables) with onion and the spices, add tomatoes and a splash of water, cover and cook 20 minutes.	cumin, turmeric, garam masala, ginger, chili
+chili	Chili (sin or con carne)	dinner	Mexican	30	Fry onion (and the mince), add beans, tomatoes, peppers and corn, simmer 20 minutes; rice on the side.	cumin, paprika, chili, oregano, garlic
+burrito_bowl	Burrito bowl	dinner	Mexican	25	Rice with spiced beans, fried vegetables, cheese and a spoon of yoghurt or sour cream.	cumin, paprika, chili, lime, coriander
+wraps	Wraps	dinner	Mexican	20	Warm the wraps, fill with the beans or meat, vegetables and cheese, and roll up.	cumin, paprika, chili, lime
+shakshuka	Shakshuka	dinner	Middle Eastern	25	Soften onion and peppers in the oil, add the tomatoes, simmer 10 minutes, crack the eggs in and cover 6-8 minutes; bread on the side.	cumin, paprika, chili, garlic, parsley
+couscous	Couscous with chickpeas and vegetables	dinner	Middle Eastern	25	Pour boiling water over the couscous; fry or roast the vegetables and chickpeas with the spices and mix; nuts or dried fruit on top.	ras el hanout, cumin, cinnamon, lemon, mint
+lentil_soup	Lentil soup (mercimek)	dinner	Turkish	15	Simmer lentils with onion, carrot and potato 30 minutes and blend; bread on the side. A big pan freezes well.	cumin, paprika, mint, lemon
+omelette	Omelette with potatoes or bread	dinner		20	Beat the eggs and fry them with the vegetables (and cheese); potatoes or bread on the side.	herbs, chives, pepper
+traybake	Oven traybake	dinner		15	Potatoes, vegetables and the protein in chunks with oil and herbs, 40 minutes at 200 °C.	rosemary, thyme, paprika, garlic
+veg_soup	Vegetable soup with bread	dinner	Dutch	20	Simmer the vegetables (and pulses) 20-30 minutes, blend if you like; bread with cheese on the side.	bay leaf, pepper, herbs
+pita	Pita with falafel or chickpeas	dinner	Middle Eastern	20	Warm the pita and fill it with falafel or spiced chickpeas, raw vegetables and a yoghurt sauce.	garlic, cumin, mint, lemon

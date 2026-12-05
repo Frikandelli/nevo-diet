@@ -72,9 +72,10 @@ def load_profile(name):
     return r
 
 
-def personalise(base, weight=None, height=None, kcal=None, protein=None, fruit=None):
+def personalise(base, weight=None, height=None, kcal=None, protein=None, fruit=None, veg=None):
     """Profile `base` with its body or goals changed (None = as in the profile). weight in kg, height in cm, kcal the
-    energy target, protein the minimum in g/day. fruit: whole fruit in g/day, a minimum (None or 0 = none).
+    energy target, protein the minimum in g/day. fruit: whole fruit in g/day, a minimum (None or 0 = none); veg the
+    same for vegetables (no pickles).
     Sex, age and activity stay the profile's.
 
     Without a target, energy follows the body: resting energy (Henry with a known height, otherwise Schofield) x the
@@ -87,7 +88,8 @@ def personalise(base, weight=None, height=None, kcal=None, protein=None, fruit=N
     if weight or height:
         pal = num(r["pal"]) or r["energy"] / schofield(r["sex"], r["age"], r["weight"])
         energy = (henry(r["sex"], r["age"], w, h) if h else schofield(r["sex"], r["age"], w)) * pal
-    r.update(weight=w, height_cm=h, energy=kcal or energy, protein=protein or num(r["protein_g_per_kg"]) * w, fruit=fruit or 0.0)
+    r.update(weight=w, height_cm=h, energy=kcal or energy, protein=protein or num(r["protein_g_per_kg"]) * w, fruit=fruit or 0.0,
+             veg=veg or 0.0)
     return r
 
 
@@ -114,6 +116,11 @@ def requirements(prof):
         out.append({"name": r["name"], "cols": r["cols"], "unit": r["unit"], "kind": r["kind"],
                     "lower": "" if lower in ("0", "0.0") else lower, "upper": upper,
                     "source": r["source"], "url": r["url"], "evidence": r["evidence"]})
+    if prof.get("veg"):                  # the vegetables-per-day box: the catalog's vegetables, no pickles
+        out.append({"name": "veg", "cols": "VEG", "unit": "g", "kind": "abs", "lower": f"{prof['veg']:.4g}", "upper": "",
+                    "source": "Your own minimum. Gezondheidsraad, Richtlijnen goede voeding 2015: at least 200 g of "
+                              "vegetables a day; the Voedingscentrum advises 250 g",
+                    "url": FRUIT_URL, "evidence": "project choice"})
     if prof.get("fruit"):                # the fruit-per-day box: whole fruit only (lp.NOT_WHOLE_FRUIT)
         out.append({"name": "fruit", "cols": "FRUIT", "unit": "g", "kind": "abs", "lower": f"{prof['fruit']:.4g}", "upper": "",
                     "source": "Your own minimum. Gezondheidsraad, Richtlijnen goede voeding 2015: at least 200 g fruit a day",

@@ -20,8 +20,8 @@ with HiGHS. About 610 foods: 50 hand-mapped (`data/foods.tsv`) and the rest auto
   WHO 2007 needs per kg. None bind.
 - **Model rules:** plant EPA/DHA counts as 0, because NEVO lists traces from lab analyses and the LP built a vegetarian optimum
   on them. The NEVO data itself is never edited.
-- **No limits on foods by default.** Only the nutrient limits and, in the realistic week, the meal rules restrain the
-  LP, so expect odd plans (400 g of flour a day) unless you set your own limits on foods or kinds of food.
+- **No limits on foods by default.** Only the nutrient limits and, in plan mode, your recipes and their portions
+  restrain the LP, so expect odd plans (400 g of flour a day) unless you set your own limits on foods or kinds of food.
 - **Supplements:** only a vitamin D tablet by default; the others are opt-in (see *Supplements* below).
 
 The LP exploits every missing constraint and every data error. When a strange food enters a basket, check the product and its
@@ -53,8 +53,36 @@ A MILP with whole packs at one chain, as a repeating weekly list and a 4-week ro
 - Most nutrients hold over the week. Vitamins A, D, B12 and K1, iron, iodine, selenium and EPA/DHA hold over 4 weeks. Upper
   limits always hold per week.
 
-## A week of meals (`meals.py`, `dishes.py`)
+## Plan mode: your week of recipes (`week.py`, `weekpage.py`)
 
+The sidebar's *kind of plan* is **pure** (the LP above, the default) or **plan**: your week, a typical day (breakfast,
+lunch, snacks) and seven dinner evenings, a recipe each, repeats allowed. Every page follows the mode.
+
+- **Recipes are templates with slots** (carb, vegetables, protein, fat; herbs and spices free and not counted), about 30
+  of them (`data/recipes.tsv`, `data/recipe_slots.tsv`, `data/recipe_sets.tsv`). A slot lists the foods it may take;
+  portions (`data/portions.tsv`) give a low, usual and high amount per role and food, with unit weights from RIVM
+  Portie-online and ranges that are estimates, marked so. Salt is a slot of its own in savoury dinners.
+- **One LP for the week** on the same nutrient rows as the pure model, counted as a weekly average (a dinner weighs 1/7
+  of a day). A slider you move locks that amount; unlocked amounts stay within their portion range. Top-ups (any food
+  eaten as it is) fill what the meals miss, counted at twice their price so the meals do the work.
+- **It starts from the cheapest suggestion:** a MILP picks the recipe per daily meal and the evenings per dinner, with at
+  least 3 different dinners by default, then a local search tries the next-best foods per slot. It shows how the week
+  compares with the raw cheapest diet.
+- **Alternatives** (⇄) price every food a slot could have as "+€ a week" for the whole week; a combination grid prices
+  every pair of foods for two slots; *better changes* lists the single changes that save money. Your own recipes are
+  copies you change.
+- **Impossible locks:** the week is shown anyway, with the limits it misses and up to three fixes (each lock undone on its
+  own, the smallest change first).
+- **Meals can be switched off,** and an evening out lowers the week's energy target by a third of a day; every vitamin
+  and mineral is still covered by the meals at home.
+- **Two prices:** the headline is what you eat; next to it the till price in whole packs, with shelf life (fresh food
+  every week, or every 2 or 4 weeks if it keeps; pantry food a pack every so many weeks). Supplements in whole tablets.
+
+The week is saved per computer in `~/.config/nevo-diet/week.json`.
+
+## The old week of meals (`meals.py`, `dishes.py`, reports only)
+
+Before plan mode (2026-11-13) the app had a realistic week built from NEVO's dishes; it is now a script and a report.
 Dinners are NEVO dishes (`data/dinners.tsv`: 34 dishes, marked quick or batch), priced from their ingredients. A dish's nutrients
 are NEVO's own values for the dish. Two patterns: brunch + warm dinner + snacks with leftovers, or classic breakfast, lunch and
 dinner.
@@ -73,17 +101,18 @@ whole tablets a week.
 
 `appcore.py` computes, `charts.py` draws (Altair), `app.py` holds the sidebar and the page list, and `views/` has one
 file per page, with `ui.py` for what they share (Streamlit). Every result is a plain dict, cached as a
-pickle keyed by settings and a hash of the data files and model code, with a least-recently-used limit of 500 MB. The pure LP
-updates live; a realistic week runs on the Solve button. The *Why this diet* charts always use the pure LP, because duality,
-removal, curves and ranges are LP concepts.
+pickle keyed by settings and a hash of the data files and model code, with a least-recently-used limit of 500 MB. Both modes
+update live. In plan mode *Why this diet* explains your week where it can (what each food is worth and pays for, what each
+limit costs, cost curves, every chain); wiggle room and "what replaces what" stay about the pure diet, labelled so.
 
 **Cheapest chain.** One real chain, unlike "all chains", which mixes chains per food. The pick follows the mode and the current
-settings: pure ranks the LP at every chain, and realistic ranks a full week at all 10 chains, because packs and dinners differ
-per chain. It's ranked on the price shown, so a cheaper week may bend more meal rules; "Every chain compared" shows the count.
+settings: pure ranks the LP at every chain, and plan mode prices your saved week at every chain (a food a chain doesn't sell is
+swapped for that chain's cheapest food for the slot) and takes the one where you pay least at the till, because whole
+packs differ per chain.
 The before-and-after stays at the picked chain, so it shows what your foods do, not a change of chain.
 
 **My foods.** Foods from the catalog, in grams per day or week, exactly or at least, as bounds on the variables. They work in pure and
-realistic mode, and in realistic they go on the shopping list in whole packs. A food the chain doesn't sell is priced at the
+plan mode; in plan mode they are eaten anyway, outside the meals, and the week is planned around them. A food the chain doesn't sell is priced at the
 cheapest other chain and marked ⚠. An impossible amount gives no plan, but a message naming the limit in the way and the most
 that still works. A before-and-after compares with the same plan without your foods, and a switch also takes away the ticks.
 Your own food beats a tick or a ✗. "Exactly" counts what you eat as such; a dinner may use more on top. The removal tree never removes your own foods, and the
@@ -107,15 +136,14 @@ at the cheapest shop by default, drugstores included, because they keep for a ye
 (EFSA's dietary folate equivalents), synthetic vitamin E ×0.67 (IOM 2000), B12 by dose (about 1.2 µg per dose taken up
 actively plus 1% passively, so 1000 µg counts as 22 µg), iron as non-haem iron (10% absorbed), the rest as on the label.
 Magnesium from pills gets EFSA's upper limit of 250 mg a day, which is for supplements only. No supplement has a cap of
-its own; the nutrient maximums bound them. The realistic week takes them in whole tablets a week. The fish oil follows
+its own; the nutrient maximums bound them. Plan mode takes them in whole tablets a week. The fish oil follows
 the "no fish" tick, and a gelatin capsule the "no meat" tick. A "saves €/day" column re-solves the plain LP with each
 supplement switched on or off.
 
 **Kinds and limits** (`kinds.py`, `data/kinds.tsv`). Every food has one kind (wheat flour, pasta and noodles, rice, oily
 fish ...), from its food group and NEVO name, so a whole kind can be left out at once, which is a ✗ on each of its foods.
 Your own limits ("at most so many grams a day or a week of a food, or of all foods of a kind together") are extra rows in
-the LP, not bounds on a variable: so they work the same in pure and realistic mode, count a food in dinners too (from
-the recipe), and have a shadow price like any nutrient limit.
+the LP, not bounds on a variable: so they work the same in pure and plan mode, count what's in your meals too, and have a shadow price like any nutrient limit.
 
 **Cook ticks.** Each food has a tick: ticked counts it cooked, unticked raw. Defaults follow how the food is usually eaten
 in a Dutch kitchen; a must-cook food set to raw is allowed, with a warning. Ticks, like the ✗ marks, wait for an Apply

@@ -15,6 +15,7 @@ from scipy.optimize import Bounds, LinearConstraint, linprog, milp
 from scipy.sparse import csr_matrix, diags, hstack, vstack
 
 import cooking
+import kinds as K
 import supplements as S
 from profiles import load_profile, requirements
 
@@ -24,7 +25,7 @@ PROFILE = PROFILE_DEFAULT = "avg_man"  # data/profiles.tsv; run.py --profile swi
 # Absorbed iron (model rule, DESIGN.md): haem ~25%, non-haem ~10% absorbed. FE_ABS = HAEM_ABS*haem + NONHAEM_ABS*rest.
 HAEM_ABS, NONHAEM_ABS = 0.25, 0.10
 AMINO = ["HIS", "ILE", "LEU", "LYS", "SAA", "AAA", "THR", "TRP", "VAL"]
-COMPUTED = {"FE_ABS", "FRUIT", "MG_SUPP"} | {f"AA_{a}" for a in AMINO}   # columns built here, not read from NEVO
+COMPUTED = {"FE_ABS", "FRUIT", "VEG", "MG_SUPP"} | {f"AA_{a}" for a in AMINO}   # columns built here, not from NEVO
 # Whole fruit (model rule, DESIGN.md), for the fruit-per-day box: fresh, frozen and tinned in juice or water count, the
 # NEVO fruit group minus these. FRUIT = grams of whole fruit per unit (100 for those foods, 0 for the rest).
 NOT_WHOLE_FRUIT = re.compile(r"dried|prunes|raisin|olive|lemon|lime|coconut|juice$|jam|syrup|snack|apple sauce tinned$",
@@ -141,6 +142,8 @@ def load(drop=(), price_file=None, cooked=None, chain=None, min_chains=0, profil
         groups.append(f["group"])
         if f["group"] == "fruit" and not NOT_WHOLE_FRUIT.search(row["Engelse naam/Food name"]):
             N["FRUIT"][i] = 100.0
+        if f["group"] == "veg" and K.KIND.get(k) != "pickles":     # the vegetables-per-day box: no pickles
+            N["VEG"][i] = 100.0
         scale, kept = 1.0, {}
         if k in cook and f.get("nevo_cooked"):
             raw, row = row, nevo[f["nevo_cooked"]]

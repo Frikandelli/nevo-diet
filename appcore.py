@@ -28,7 +28,6 @@ import dishes as D
 import explain
 import kinds as K
 import lp
-import meals as M
 import plan as P
 import profiles as PR
 import supplements as S
@@ -41,14 +40,15 @@ SETTINGS_FILE = Path(os.environ.get("NEVO_DIET_SETTINGS", "~/.config/nevo-diet/s
 VERSION_FILES = ["data/catalog_foods.tsv", "data/catalog_prices.tsv", "data/requirements.tsv", "data/profiles.tsv",
                  "data/dinners.tsv", "data/amino_foods.tsv", "lp.py", "plan.py", "meals.py", "dishes.py",
                  "explain.py", "profiles.py", "appcore.py", "categories.py", "cooking.py", "data/cooking.tsv",
-                 "data/retention.tsv", "data/supplements.tsv", "data/supplement_prices.tsv", "supplements.py"]
+                 "data/retention.tsv", "data/supplements.tsv", "data/supplement_prices.tsv", "supplements.py",
+                 "week.py", "data/recipes.tsv", "data/recipe_slots.tsv", "data/recipe_sets.tsv", "data/portions.tsv"]
 EPS = 1e-7
 
 DEFAULTS = {"profile": "avg_man", "chain": "ah", "cook_flip": [], "mode": "pure", "budget": 3.0,
-            "strictness": "medium", "pattern": "brunch", "batch": True, "min3": False, "excluded": [],
+            "min3": False, "excluded": [],
             "weight": None, "height": None, "kcal": None, "protein": None,
             "my_foods": [], "food_limits": [], "no_categories": [], "no_kinds": [], "compare_ticks": False, "food_cost": 0.05,
-            "fruit": 0.0, "cache_mb": 500,
+            "fruit": 0.0, "veg": 0.0, "cache_mb": 500,
             "pill_mode": "ticked", "pills_on": list(S.DEFAULT_ON), "pill_anywhere": True, "pill_prices": {}, "pill_exact": [], "food_columns": ["kcal", "protein", "fibre"], "dish_columns": ["kcal", "protein"]}
 ALL_CHAINS = "all"      # pure mode only: every food at its cheapest chain
 # How the chains are written for people; the data uses the keys.
@@ -67,11 +67,9 @@ NICE = {"energy": "energy", "protein": "protein", "fibre": "fibre", "carbs": "ca
         "vitC": "vitamin C", "vitD": "vitamin D", "vitE": "vitamin E", "vitK1": "vitamin K1",
         "histidine": "histidine", "isoleucine": "isoleucine", "leucine": "leucine", "lysine": "lysine",
         "met_cys": "methionine+cysteine", "phe_tyr": "phenylalanine+tyrosine", "threonine": "threonine",
-        "tryptophan": "tryptophan", "valine": "valine", "free_sugars": "free sugars", "fruit": "whole fruit",
+        "tryptophan": "tryptophan", "valine": "valine", "free_sugars": "free sugars", "fruit": "whole fruit", "veg": "vegetables",
         "magnesium_pills": "magnesium from pills"}
-RULE_NICE = {"dinners_4": "at least 4 different dinners a week", "dinner_max2": "no dinner more than twice a week",
-             "toppings_2": "at least 2 bread toppings a week", "veg_250": "250 g vegetables a day",
-             "fruit_200": "200 g fruit a day"}
+
 
 
 # Vitamins and minerals, in the order of the food coverage chart. The last four only have a maximum.
@@ -90,8 +88,8 @@ def nice(r):
 def label(k):
     if k in S.SUPP:
         return S.name(k)
-    if k == "_veg_median":
-        return "vegetables sold per piece"
+    if D.is_piece(k):
+        return D.piece_name(k) + " (sold per piece)"
     f = P.FOODS.get(k)
     return f["name"] if f else k
 
@@ -196,11 +194,12 @@ def profiles():
     return {n: load_profile(n)["label"] for n in all_profiles()}
 
 
-def person(base, weight=None, height=None, kcal=None, protein=None, fruit=None):
+def person(base, weight=None, height=None, kcal=None, protein=None, fruit=None, veg=None):
     """What to pass as `profile`: the plain name while nothing is changed, so its cached solutions stay valid."""
-    if not any((weight, height, kcal, protein, fruit)):
+    if not any((weight, height, kcal, protein, fruit, veg)):
         return base
-    return {"base": base, "weight": weight, "height": height, "kcal": kcal, "protein": protein, "fruit": fruit}
+    return {"base": base, "weight": weight, "height": height, "kcal": kcal, "protein": protein, "fruit": fruit,
+            **({"veg": veg} if veg else {})}
 
 
 def person_info(spec):
@@ -415,13 +414,6 @@ def compare(now, before, own):
     return [{k: v for k, v in r.items() if k != "_mine"} for r in rows_]
 
 
-def compare_dinners(now, before):
-    """Dinners whose number of evenings changed."""
-    d1, d0 = ({d["dinner"]: d["evenings"] for d in r["dinners"]} for r in (now, before))
-    return [{"dinner": d, "evenings before": d0.get(d, 0), "evenings now": d1.get(d, 0)}
-            for d in sorted({*d0, *d1}) if d0.get(d, 0) != d1.get(d, 0)]
-
-
 def _misses(m, x):
     """The limits this diet breaks, in words: what stands in the way of a real plan."""
     out = []
@@ -459,28 +451,6 @@ def why_not(m, own):
                         "most": -most.fun * 100 if most.status == 0 else None,
                         "least": least.fun * 100 if least.status == 0 else None})
     return {"misses": _misses(m, res.x[:n]) if res.status == 0 else [], "amounts": amounts}
-
-
-def why_not_week(mm, info, pk, chain, pattern, strictness, batch, own):
-    """The same for a week of meals. This takes up to half a minute per question: the path to an error message only."""
-    lay = M.closest_week(mm, info, pk, chain, pattern, strictness, no_batch=not batch)
-    amounts = []
-    for key, wanted, _exact in own:
-        if key in mm.keys:
-            most = M.most_of(mm, info, pk, chain, mm.keys.index(key), pattern, strictness, no_batch=not batch)
-            amounts.append({"key": key, "food": label(key), "wanted": wanted, "most": most, "least": None})
-    return {"misses": _misses(mm, _week_intake(mm, info, lay)) if lay else [], "amounts": amounts, "n_dinners": len(info),
-            "rules": lay is None}
-
-
-def _week_intake(mm, info, lay):
-    """Grams (units) a day of every food and dish in a solved week, for the nutrient totals."""
-    x = np.zeros(len(mm.keys))
-    for i in lay["active"]:
-        x[i] = M.val(lay, ("y", i)) / 7
-    for j in range(len(info)):
-        x[lay["n_food"] + j] = M.val(lay, ("G", j)) / 7
-    return x
 
 
 _HOW = {}
@@ -807,113 +777,6 @@ def chain_prices(profile, cooked, excluded, min3, own=(), flip=(), limits=(), fo
     return _ranked(rows_)
 
 
-# ---------------- realistic: a week of meals ----------------
-@cached
-def realistic(profile, chain, cooked, excluded, strictness, pattern, batch, no_cats=(), own=(), food_cost=0.0, flip=(), limits=(),
-              pills=None):
-    """excluded: your single ✗ marks; no_cats: the category ticks. A tick that follows ingredients removes the foods and
-    every dinner with them. A cooking basic (oil, salt ...) is only no longer eaten as such: dinners keep their spoonful."""
-    hard = effective_excluded(excluded, set(no_cats) & CAT.FOLLOWS_INGREDIENTS, own)
-    m = lp.load(drop=tuple(hard), cooked=cooked, chain=chain, min_chains=0, profile=profile, own=own,
-                flip=frozenset(flip), limits=limits, pills=pills)
-    if not (m.unit_g > 0).any():
-        return {"ok": False, "message": "no foods left", "why": {"misses": [], "amounts": [], "empty": True}}
-    for k in CAT.basics_in_dinners(no_cats) - {o[0] for o in own}:
-        if k in m.keys:
-            m.cap[m.keys.index(k)] = 0.0
-    mm, info = M.dish_model(m, chain, pattern, no_cats)
-    pk = P.packs(chain)
-    mine = {o[0] for o in own}
-    lay = M.solve_week(mm, info, pk, chain, pattern, strictness, no_batch=not batch, food_cost=food_cost)
-    if lay is None:
-        return {"ok": False, "message": "no feasible week with these settings",
-                "why": why_not_week(mm, info, pk, chain, pattern, strictness, batch, own)}
-    val = lambda k: M.val(lay, k)
-    dinners = []
-    for j, d in enumerate(info):
-        k = round(val(("k", j)))
-        if k:
-            g = val(("G", j)) * 100 / k
-            dinners.append({"dinner": d["note"], "nevo_dish": f"{d['name']} (NEVO {d['code']})", "evenings": k,
-                            "g_per_evening": g, "hands_on_min": d["min"], "kind": d["role"],
-                            "eur_portion": g / 100 * d["price"]})
-    x_all = _week_intake(mm, info, lay)            # grams a day of every food and dish, for the nutrient totals
-    capped = at_limit(mm, x_all)
-    direct = []
-    for i in sorted(lay["direct"], key=lambda i: -val(("y", i))):
-        y = val(("y", i))
-        if y > 1e-4:
-            cook, warn = cook_state(m, mm.keys[i])
-            direct.append({"key": mm.keys[i], "cook": cook, "raw_warn": warn, "at_limit": mm.keys[i] in capped,
-                           "food": label(mm.keys[i]) + (" ★" if mm.keys[i] in mine else ""),
-                           "amount": f"{y*100/7:.0f} g" if mm.unit_g[i] else
-                           pill_amount(mm, i, y / 7, week=True), "g_day": y * 100 / 7 if mm.unit_g[i] else 0.0, "group": mm.groups[i]})
-    shop, grams, eur_day = [], {}, {}
-    for i in lay["active"]:
-        u = val(("y", i)) + sum(d["leaves"].get(mm.keys[i], 0) * val(("G", j)) for j, d in enumerate(info))
-        if u < 1e-4:
-            continue
-        k = mm.keys[i]
-        if not mm.unit_g[i]:
-            o = mm.pills[k]["offer"]
-            shop.append({"product": pill_product(mm, k) + (f" ({o['units']} × {S.SUPP[k]['unit']})" if o else ""),
-                         "food": label(k), "buy": f"{u:.0f} a week" + (f", 1 pack per {o['units'] / u:.0f} weeks" if o else ""),
-                         "eur_week": u * mm.c[i]})
-            eur_day[k] = shop[-1]["eur_week"] / 7
-            continue
-        grams[k] = u * 100 / 7
-        if k not in pk:                        # one of your own foods that this chain doesn't sell
-            best, _ = product_of(k, chain)
-            shop.append({"product": f"{best['product']} (⚠ at {best['chain']})", "food": label(k),
-                         "buy": f"{u*100:.0f} g/week", "eur_week": u * mm.c[i]})
-            eur_day[k] = shop[-1]["eur_week"] / 7
-            continue
-        g, eur, prod, pg = pk[k]
-        if lay["kind"][i] == "pantry":
-            weeks = g / (u * 100) if u else 0
-            shop.append({"product": f"{prod} ({pg:.0f} g, €{eur:.2f})", "food": label(k),
-                         "buy": f"1 pack per {weeks:.1f} weeks ({u*100:.0f} g/week)", "eur_week": u * mm.c[i]})
-        else:
-            n, L = round(val(("n", i))), lay["kind"][i]
-            shop.append({"product": f"{prod} ({pg:.0f} g, €{eur:.2f})", "food": label(k),
-                         "buy": f"{n} every {'week' if L == 1 else f'{L} weeks'}", "eur_week": n * eur / L})
-        eur_day[k] = shop[-1]["eur_week"] / 7
-    vm = sum(d["leaves"].get("_veg_median", 0) * val(("G", j)) for j, d in enumerate(info))
-    if vm > 1e-4:
-        vegmed = D.veg_median(D.catalog(chain)) or 0
-        shop.append({"product": "vegetables sold per piece (celery, cucumber, courgette ...)",
-                     "food": "dish ingredients", "buy": f"{vm*100:.0f} g/week", "eur_week": vm * vegmed})
-        grams["_veg_median"], eur_day["_veg_median"] = vm * 100 / 7, vm * vegmed / 7
-    shop.sort(key=lambda r: -r["eur_week"])
-    # rule savings: each bent rule made hard on its own
-    bent = []
-    for b in lay["broken"]:
-        f = M.solve_week(mm, info, pk, chain, pattern, strictness, forced={b: 0}, no_batch=not batch, food_cost=food_cost)
-        bent.append({"rule": RULE_NICE.get(b, b), "saving_day": (f["cost"] - lay["cost"]) / 7 if f else None})
-    return {"ok": True, "cost": lay["cost"] / 7, "dinners": dinners, "direct": direct, "shop": shop,
-            "reqs": requirement_rows(mm, totals_of(mm, x_all)),
-            "by_food": food_coverage(mm, x_all, {d["key"]: d["note"] for d in info}),
-            "macros": macro_split(mm, x_all, {d["key"]: d["note"] for d in info}), "bent": bent, "n_dishes": len(info),
-            "grams": grams, "eur": eur_day, "own_eur": sum(e for k, e in eur_day.items() if k in mine),
-            "mip_seconds": lay["seconds"],
-            "units": {mm.keys[i]: val(("y", i)) / 7 for i in lay["direct"] if mm.keys[i] in mm.pills and val(("y", i)) > 1e-4},
-            "free_pills": [label(mm.keys[i]) for i in lay["direct"] if mm.keys[i] in mm.pills and mm.pills[mm.keys[i]]["free"]
-                           and val(("y", i)) > 1e-4]}
-
-
-@cached
-def week_prices(profile, cooked, excluded, strictness, pattern, batch, no_cats=(), own=(), food_cost=0.0, flip=(), limits=(),
-                pills=None):
-    """The realistic week at every chain, for the "cheapest" option. Packs and dinners differ per chain, so the pure LP's
-    ranking doesn't settle this one. Ranked on the price shown; `bent` says how many meal rules that price bends."""
-    rows_ = []
-    for ch in chains():
-        r = realistic(profile=profile, chain=ch, cooked=cooked, excluded=excluded, strictness=strictness, pattern=pattern,
-                      batch=batch, no_cats=no_cats, own=own, food_cost=food_cost, flip=flip, limits=limits, pills=pills)
-        rows_.append({"chain": ch, "cost": r["cost"] if r["ok"] else None, "bent": len(r["bent"]) if r["ok"] else None})
-    return _ranked(rows_)
-
-
 # ---------------- supplements ----------------
 def pill_spec(mode, on, anywhere, prices, exact):
     """What the solvers get from the Supplements page (supplements.spec). exact: [{"key", "n", "per": "day" | "week"}]."""
@@ -1045,7 +908,7 @@ def dishes_table(chain):
         r = {"code": code, "dish": row["Engelse naam/Food name"], "dutch": D.DUTCH[code],
              "group": row["Food group"], "dinner": roles[code]["note"] if code in roles else "",
              "€/100 g": price, "€ per 400 g": 4 * price,
-             "ingredients": ", ".join(f"{label(k) if k != '_veg_median' else 'vegetables per piece'} {100*g:.0f} g"
+             "ingredients": ", ".join(f"{label(k)} {100*g:.0f} g"
                                       for k, g in sorted(leaves.items(), key=lambda t: -t[1])),
              "substitutes": "; ".join(f"{a} → {b}" for a, b in subs.items()),
              "left out": ", ".join(minor)}
@@ -1067,3 +930,409 @@ def refresh_prices(log):
             raise RuntimeError(f"{script} failed:\n{r.stderr[-2000:]}")
         log((r.stdout.strip().splitlines() or [""])[-1])
     return clear_outdated()
+
+
+# ---------------- plan mode: your week of recipes (week.py) ----------------
+import week as W  # noqa: E402
+
+WEEK_FILE = Path(os.environ.get("NEVO_DIET_WEEK", "~/.config/nevo-diet/week.json")).expanduser()
+
+
+def week_kw(pure_kw, chain):
+    """What a week depends on: the sidebar's settings at one chain, My foods included (eaten anyway, outside the meals),
+    not the cost per food (every slot is a food anyway)."""
+    return {"profile": pure_kw["profile"], "chain": chain, "cooked": True, "excluded": list(pure_kw["excluded"]),
+            "min3": pure_kw["min3"], "flip": list(pure_kw["flip"]), "limits": pure_kw["limits"], "pills": pure_kw["pills"],
+            "own": [list(o) for o in pure_kw["own"]], "recipes": sync_recipes()}
+
+
+_WM = {}
+
+
+def week_model(profile, chain, cooked, excluded, min3, flip, limits, pills, own=(), recipes=""):
+    """lp.load's model for these settings, kept in memory: plan mode solves on every slider move. `recipes` (the version
+    of your own recipes) is only there for the cache keys of the functions that call this."""
+    key = json.dumps([data_version(), profile, chain, cooked, excluded, min3, flip, limits, pills, own], sort_keys=True,
+                     default=str)
+    if key not in _WM:
+        if len(_WM) > 12:
+            _WM.clear()
+        _WM[key] = model(profile, chain, cooked, excluded, min3, [tuple(o) for o in own], flip, limits, pills)
+    return _WM[key]
+
+
+RECIPES_FILE = Path(os.environ.get("NEVO_DIET_RECIPES", "~/.config/nevo-diet/recipes.json")).expanduser()
+_RV = {"v": None}
+
+
+def load_recipes():
+    """Your own recipes as saved on this computer: a list of recipes (week.copy_recipe's shape)."""
+    try:
+        rows = json.loads(RECIPES_FILE.read_text())
+        return rows if isinstance(rows, list) else []
+    except Exception:
+        return []
+
+
+def save_recipes(rows):
+    RECIPES_FILE.parent.mkdir(parents=True, exist_ok=True)
+    RECIPES_FILE.write_text(json.dumps(rows, indent=1, ensure_ascii=False) + "\n")
+    sync_recipes()
+
+
+def sync_recipes():
+    """Your recipes into week.RECIPES (once per change of the file); returns their version for the cache keys ("" when
+    there are none, so the keys of weeks from before own recipes existed stay the same)."""
+    rows = load_recipes()
+    v = hashlib.sha256(json.dumps(rows, sort_keys=True).encode()).hexdigest()[:10] if rows else ""
+    if v != _RV["v"]:
+        W.set_user_recipes(rows)
+        _RV["v"] = v
+    return v
+
+
+def load_week():
+    """Your week as saved on this computer, or None."""
+    try:
+        w = json.loads(WEEK_FILE.read_text())
+        return w if isinstance(w, dict) and isinstance(w.get("meals"), dict) else None
+    except Exception:
+        return None
+
+
+def save_week(week):
+    WEEK_FILE.parent.mkdir(parents=True, exist_ok=True)
+    WEEK_FILE.write_text(json.dumps(week, indent=1, ensure_ascii=False) + "\n")
+
+
+def week_rules(week):
+    """(at least so many different dinners, none on more than so many evenings), as set on the Plan page."""
+    return int(week.get("variety", W.VARIETY)), int(week.get("max_repeat", 7))
+
+
+@cached
+def week_suggest(profile, chain, cooked, excluded, min3, flip, limits, pills, own, variety, max_repeat=7, keep=None, recipes=""):
+    """The cheapest week of recipes (week.suggest), keeping the meals of `keep` marked as yours and the ones switched off."""
+    m = week_model(profile, chain, cooked, excluded, min3, flip, limits, pills, own, recipes)
+    wk, cost, msg = W.suggest(m, variety, keep, max_repeat=max_repeat)
+    return {"ok": wk is not None, "week": wk, "cost": cost, "message": msg}
+
+
+@cached
+def week_compare(profile, chain, cooked, excluded, min3, flip, limits, pills, own, variety, max_repeat=7, recipes=""):
+    """€ a day of the raw cheapest diet (any food, any amount; My foods in it) and of the cheapest week of recipes
+    without and with the variety rules: what the Plan page's comparison starts from."""
+    kw = dict(profile=profile, chain=chain, cooked=cooked, excluded=excluded, min3=min3, flip=flip, limits=limits,
+              pills=pills, own=own, recipes=recipes)
+    raw = lp.solve(week_model(**kw))[0]
+    return {"raw": float(raw.fun) if raw.status == 0 else None,
+            "recipes": week_suggest(**kw, variety=0)["cost"],
+            "variety": week_suggest(**kw, variety=variety, max_repeat=max_repeat)["cost"]}
+
+
+@cached
+def week_alternatives(profile, chain, cooked, excluded, min3, flip, limits, pills, own, week, pos, slot, recipes=""):
+    """Every food a slot could have, with the week's cost with it."""
+    m = week_model(profile, chain, cooked, excluded, min3, flip, limits, pills, own, recipes)
+    base = W.solve(m, week)
+    return {"base": base.cost if base.ok else None,
+            "rows": [{**a, "food": label(a["key"])} for a in W.alternatives(m, week, pos, slot)]}
+
+
+@cached
+def week_recipes(profile, chain, cooked, excluded, min3, flip, limits, pills, own, week, pos, recipes=""):
+    """Every recipe a meal could be (with its best foods), with the week's cost with it."""
+    m = week_model(profile, chain, cooked, excluded, min3, flip, limits, pills, own, recipes)
+    base = W.solve(m, week)
+    return {"base": base.cost if base.ok else None,
+            "rows": [{**a, "name": W.RECIPES[a["recipe"]]["name"]} for a in W.recipe_alternatives(m, week, pos)]}
+
+
+@cached
+def week_chains(profile, cooked, excluded, min3, flip, limits, pills, own, week, recipes=""):
+    """Your week at every chain: € a week (what you eat, and at the till), and how many foods that chain doesn't sell
+    (swapped for its cheapest alternative in the same slot). best: the chain where you pay least at the till (what you
+    eat breaks a tie), the one "cheapest chain" picks in plan mode; None when no chain has a complete week. The till,
+    not what you eat: whole packs differ per chain (the average man's week is €0.31 cheaper eaten at Dekamarkt than at
+    Albert Heijn, but €0.68 dearer at the till)."""
+    rows_ = []
+    for ch in chains():
+        m = week_model(profile, ch, cooked, excluded, min3, flip, limits, pills, own, recipes)
+        w, notes = W.fix(m, week)
+        r = W.solve(m, w, whole=True)
+        rows_.append({"chain": ch, "cost": 7 * r.cost if r.ok else None,
+                      "till": _shopping(m, r.x, ch)[1] if r.ok else None, "swapped": len(notes)})
+    ok = [r for r in rows_ if r["cost"] is not None]
+    return {"rows": rows_, "best": min(ok, key=_till_order)["chain"] if ok else None}
+
+
+def _till_order(r):
+    """Cheapest at the till first, then by what you eat; chains without a complete week last."""
+    return (r["cost"] is None, round(r["till"] or 0.0, 6), round(r["cost"] or 0.0, 6), r["chain"])
+
+
+def _week_reqs(m, week):
+    """The model with the week's limits: the energy target lowered for the evenings out (week.overrides_for)."""
+    ov = W.overrides_for(m, week)
+    if not ov:
+        return m
+    reqs = [{**r, "lower": f"{ov[r['name']][0]:.6g}" if ov[r["name"]][0] != "" else "",
+             "upper": f"{ov[r['name']][1]:.6g}" if ov[r["name"]][1] != "" else ""} if r["name"] in ov else r
+            for r in m.reqs]
+    return dataclasses.replace(m, reqs=reqs)
+
+
+def _binding_sides(r, h):
+    return sorted({(name, side) for j, (name, side) in enumerate(r.lab)
+                   if r.slack[j] < 1e-6 * max(1, abs(h[j])) and abs(r.lam[j]) > 1e-9})
+
+
+def coverage_parts(m, parts):
+    """food_coverage by part (a meal, My foods, Still to add) instead of by food: the same rows, 'food' = the part."""
+    reqs = {r["name"]: r for r in m.reqs}
+    total = sum(parts.values())
+    out = []
+    for n in MICRO:
+        r = reqs[n]
+        if not (r["lower"] or float(r["upper"] or 0)):
+            continue
+        side, ref = ("minimum", float(r["lower"])) if r["lower"] else ("maximum", float(r["upper"]))
+        col = sum(m.N[c] for c in r["cols"].split("+"))
+        tot = float(col @ total)
+        for name, v in parts.items():
+            a = float(col @ v)
+            out.append({"food": name, "nutrient": nice(n), "side": side, "amount": a, "unit": r["unit"],
+                        "pct": 100 * a / ref, "total_pct": 100 * tot / ref})
+    return out
+
+
+def macro_parts(m, parts):
+    """macro_split by part instead of by food."""
+    reqs = {r["name"]: r for r in m.reqs}
+    total = sum(parts.values())
+    kcal = float(m.N["ENERCC"] @ total)
+    out = []
+    for n in MACRO:
+        r = reqs[n]
+        col = sum(m.N[c] for c in r["cols"].split("+"))
+        tot = float(col @ total)
+        e = KCAL_PER_G.get(n)
+        for name, v in parts.items():
+            a = float(col @ v)
+            out.append({"food": name, "nutrient": nice(n), "amount": a, "unit": r["unit"],
+                        "pct": 100 * a / tot if tot > 0 else 0.0, "day_total": tot,
+                        "pct_energy": 100 * e * a / kcal if e and kcal else None})
+    return out
+
+
+def _shopping(m, x, chain):
+    """The shopping list for the week, in whole packs: fresh food bought every week (every 2 or 4 if it keeps, as
+    plan.shelf says), pantry food a pack every so many weeks. € a week at the till: fresh packs as bought, pantry packs
+    spread over the weeks they last. Returns (rows, € a week at the till)."""
+    pk = P.packs(chain)
+    rows_, till = [], 0.0
+    for i in np.flatnonzero(x > EPS):
+        k, u = m.keys[i], 7 * float(x[i])
+        eaten = u * m.c[i]
+        if not m.unit_g[i]:
+            o = m.pills[k]["offer"] if k in m.pills else None
+            row = {"food": label(k), "product": pill_product(m, k) + (f" ({o['units']} × {S.SUPP[k]['unit']})" if o else ""),
+                   "used a week": pill_amount(m, i, x[i], True), "buy": f"1 pack every {o['units'] / u:.0f} weeks" if o else "",
+                   "€ a week at the till": eaten}
+        elif k in pk:
+            usable, eur, prod, pack_g = pk[k]
+            g = 100 * u
+            shelf = P.shelf(k, m.groups[i], prod)
+            if shelf == "pantry":
+                buy = f"1 pack every {usable / g:.1f} weeks" if g < usable else f"{g / usable:.1f} packs a week"
+                t = g / usable * eur
+            else:
+                n = int(np.ceil(g * shelf / usable - 1e-9))
+                buy = f"{n} every week" if shelf == 1 else f"{n} every {shelf} weeks"
+                t = n * eur / shelf
+            row = {"food": label(k), "product": f"{prod} ({pack_g:.0f} g, €{eur:.2f})", "used a week": f"{g:.0f} g",
+                   "buy": buy, "€ a week at the till": t}
+        else:                                   # one of My foods this chain doesn't sell
+            best, _ = product_of(k, chain)
+            row = {"food": label(k), "product": f"{best['product']} (⚠ at {best['chain']})" if best else "",
+                   "used a week": f"{100 * u:.0f} g", "buy": "", "€ a week at the till": eaten}
+        row["€ a week eaten"] = eaten
+        till += row["€ a week at the till"]
+        rows_.append(row)
+    return sorted(rows_, key=lambda r: -r["€ a week at the till"]), till
+
+
+def week_view(kw, week):
+    """Everything plan mode shows for this week, in the shape the pages expect of a plan (cost, reqs, by_food, macros,
+    binding ...): the meals with their amounts and costs, by meal and by food, what's still to add, My foods, the
+    shopping list and the till price. When the locks make a complete week impossible: the limits it misses and the
+    smallest fixes."""
+    m = week_model(**kw)
+    week, notes = W.fix(m, week)
+    r = W.solve(m, week, whole=True)
+    mw = _week_reqs(m, week)
+    idx = {k: i for i, k in enumerate(m.keys)}
+    out = {"week": week, "notes": notes, "ok": r.ok, "plan": True,
+           "out": sum(W.is_off(week["meals"][d]) for d in W.DAYS)}
+    amounts = r.amounts if r.ok else {(p, s): st["g"] for p in W.POSITIONS for s, st in week["meals"][p]["slots"].items()}
+    meals = []
+    for p in W.POSITIONS:
+        ml = week["meals"][p]
+        rec = W.RECIPES[ml["recipe"]]
+        times = 0 if W.is_off(ml) else 7 if p in W.DAILY else 1
+        slots = []
+        for s in rec["slots"]:
+            st = ml["slots"][s["slot"]]
+            k = st["food"]
+            g = amounts.get((p, s["slot"]), st["g"]) if k else 0.0
+            per = s["per"]
+            total = g * amounts.get((p, per), ml["slots"][per]["g"]) / W.SLICE_G if per else g    # grams a serving
+            rule = W.portion(s["role"], k) if k else None
+            lo, hi = W.span(ml["recipe"], s["slot"], k) if k else (0.0, 0.0)
+            slots.append({"slot": s["slot"], "role": s["role"], "food": k, "name": label(k) if k else "(none available)",
+                          "g": g, "total": total, "per": per, "lock": st["lock"], "optional": s["optional"], "lo": lo,
+                          "hi": hi, "unit": rule["unit"] if rule else "", "unit_g": rule["unit_g"] if rule else None,
+                          "source": rule["source"] if rule else "",
+                          "eur_week": times * total / 100 * m.c[idx[k]] if k in idx else 0.0})
+        meals.append({"pos": p, "label": W.LABEL[p], "recipe": ml["recipe"], "name": rec["name"], "how": rec["how"],
+                      "spices": rec["spices"], "minutes": rec["minutes"], "cuisine": rec["cuisine"],
+                      "mine": ml.get("mine", False), "off": W.is_off(ml), "slots": slots,
+                      "eur_week": sum(s["eur_week"] for s in slots)})
+    out["meals"] = meals
+    if not r.ok:
+        xm = W.least_miss(m, week)
+        out.update(reqs=requirement_rows(mw, totals_of(mw, xm)) if xm is not None else [],
+                   misses=_misses(mw, xm) if xm is not None else [], fixes=W.fixes(m, week), binding=[])
+        return out
+    x = r.x
+    G, h, lab = lp.rows(m, W.overrides_for(m, week))
+    sides = _binding_sides(r, h)
+    parts = W.parts(m, week, r)
+    shop, till = _shopping(m, x, kw["chain"])
+    tops = []
+    for k, u in sorted(r.topups.items(), key=lambda t: -t[1] * m.c[idx[t[0]]]):
+        i = idx[k]
+        if m.unit_g[i] and 100 * u < 0.5:
+            continue
+        tops.append({"key": k, "food": label(k), "where": W.place(m, i),
+                     "amount": f"{100 * u:.0f} g a day ({700 * u:.0f} g a week)" if m.unit_g[i] else pill_amount(m, i, u, True),
+                     "g_day": 100 * u if m.unit_g[i] else None, "eur_week": 7 * u * m.c[i]})
+    exact = {o[0]: o[2] for o in kw.get("own", ())}
+    own_rows = [{"food": label(k), "amount": f"{100 * u:.0f} g a day", "how": "exactly" if exact.get(k) else "at least",
+                 "€ a week": 7 * u * m.c[idx[k]]} for k, u in r.own.items()]
+    out.update(cost=r.cost, cost_week=7 * r.cost, till_week=till, reqs=requirement_rows(mw, totals_of(mw, x)),
+               binding=sorted({n for n, _ in sides}), binding_sides=sides, shadow=r.shadow,
+               by_food=food_coverage(mw, x), macros=macro_split(mw, x),
+               by_meal=coverage_parts(mw, parts), macros_meal=macro_parts(mw, parts),
+               money_food=[{"item": label(m.keys[i]), "eur": 7 * float(x[i] * m.c[i])} for i in np.flatnonzero(x > EPS)],
+               money_meal=[{"item": n, "eur": 7 * float(m.c @ v)} for n, v in parts.items()],
+               units={k: u for k, u in r.topups.items() if k in m.pills}, free_pills=free_pills(m, x),
+               topups=tops, own=own_rows, shopping=shop,
+               grams={m.keys[i]: 100 * float(x[i]) for i in np.flatnonzero(x > EPS) if m.unit_g[i]})
+    return out
+
+
+@cached
+def week_explain(profile, chain, cooked, excluded, min3, flip, limits, pills, own, week, step=0.10, recipes=""):
+    """The Why page for your week, from its LP's duals: what each food is worth (and the reduced cost of the rest),
+    what each food in it pays for, and what each limit that sets the price costs (solved again 10% looser and 10%
+    stricter, in € a week)."""
+    m = week_model(profile, chain, cooked, excluded, min3, flip, limits, pills, own, recipes)
+    w, _ = W.fix(m, week)
+    r = W.solve(m, w)
+    if not r.ok:
+        return {"ok": False}
+    G, h, lab = lp.rows(m, W.overrides_for(m, w))
+    mine = {o[0] for o in own}
+    worth = m.c - r.rc
+    rows_, shares = [], []
+    for i, k in enumerate(m.keys):
+        if not m.unit_g[i]:
+            continue
+        rows_.append({"food": label(k), "group": m.groups[i], "price": float(m.c[i]), "worth": float(worth[i]),
+                      "reduced_cost": float(r.rc[i]), "g_day": float(100 * r.x[i]), "in_diet": bool(r.x[i] > EPS),
+                      "mine": k in mine})
+        if r.x[i] <= EPS:
+            continue
+        per = {}
+        for j, (name, _side) in enumerate(lab):
+            v = G[j, i] * r.lam[j]
+            if abs(v) > 1e-9:
+                per[name] = per.get(name, 0.0) + float(v)
+        for name, v in per.items():
+            shares.append({"food": label(k), "nutrient": nice(name), "eur_per_100g": v, "price": float(m.c[i])})
+        if abs(r.rc[i]) > 1e-6:
+            shares.append({"food": label(k), "price": float(m.c[i]), "eur_per_100g": float(r.rc[i]),
+                           "nutrient": "your recipe, lock or My foods" if r.rc[i] > 0 else "portion maximum"})
+    reqs = {q["name"]: q for q in m.reqs}      # raw: solve() lowers the energy for evenings out itself
+    kcal = float(m.N["ENERCC"] @ r.x)
+    costs = []
+    for j, (name, side) in enumerate(lab):
+        if side not in ("lo", "hi") or abs(r.lam[j]) < 1e-9 or r.slack[j] > 1e-6 * max(1, abs(h[j])):
+            continue
+        q = reqs[name]
+        lo, hi = (float(q["lower"]) if q["lower"] else None), (float(q["upper"]) if q["upper"] else None)
+        level = lo if side == "lo" else hi
+        res = {}
+        for how, f in (("looser", 1 - step if side == "lo" else 1 + step), ("stricter", 1 + step if side == "lo" else 1 - step)):
+            new_lo, new_hi = (level * f, hi) if side == "lo" else (lo, level * f)
+            if new_lo is not None and new_hi is not None and new_lo > new_hi:
+                new_lo, new_hi = (new_lo, None) if side == "lo" else (None, new_hi)
+            r2 = W.solve(m, w, overrides={name: ("" if new_lo is None else new_lo, "" if new_hi is None else new_hi)})
+            res[how] = 7 * (r2.cost - r.cost) if r2.ok else None
+        per_unit = -r.lam[j] * (kcal / 100 if q["kind"] == "en" else 1.0)
+        costs.append({"nutrient": nice(name), "side": "minimum" if side == "lo" else "maximum", "level": level,
+                      "unit": "% of energy" if q["kind"] == "en" else q["unit"], "looser": res["looser"],
+                      "stricter": res["stricter"], "estimate": float(7 * per_unit * step * level)})
+    costs.sort(key=lambda c_: -(c_["stricter"] if c_["stricter"] is not None else 1e9))
+    return {"ok": True, "worth": rows_, "shares": shares, "limit_costs": costs, "cost_week": 7 * r.cost}
+
+
+@cached
+def week_cost_curve(profile, chain, cooked, excluded, min3, flip, limits, pills, own, week, req,
+                    steps=(1.0, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0), recipes=""):
+    """Your week's price (€ a week) as one minimum is pushed up, everything you set staying as it is."""
+    m = week_model(profile, chain, cooked, excluded, min3, flip, limits, pills, own, recipes)
+    w, _ = W.fix(m, week)
+    q = next(q for q in m.reqs if q["name"] == req)       # raw, as in week_explain
+    lo, hi = q["lower"], q["upper"]
+    pts = []
+    for f in steps:
+        new_lo = float(lo) * f
+        new_hi = hi if not hi or float(hi) >= new_lo else ""
+        r = W.solve(m, w, overrides={req: (new_lo, new_hi)})
+        pts.append({"nutrient": nice(req), "pct": 100 * f, "level": new_lo, "unit": q["unit"],
+                    "cost": 7 * r.cost if r.ok else None, "upper_dropped": bool(hi) and new_hi == ""})
+    return {"points": pts}
+
+
+@cached
+def week_pairs(profile, chain, cooked, excluded, min3, flip, limits, pills, own, week, pos, slot_a, slot_b, recipes=""):
+    """The combination grid of two slots of one meal (week.pair_grid), as chart rows: € a week more than the cheapest
+    pair, and than now."""
+    m = week_model(profile, chain, cooked, excluded, min3, flip, limits, pills, own, recipes)
+    g = W.pair_grid(m, week, pos, slot_a, slot_b)
+    costs = [c for row in g["cost"] for c in row if c is not None]
+    best = min(costs) if costs else None
+    now = (week["meals"][pos]["slots"][slot_a]["food"], week["meals"][pos]["slots"][slot_b]["food"])
+    rows_ = [{"a": label(ka), "b": label(kb), "key_a": ka, "key_b": kb, "now": (ka, kb) == now,
+              "extra": None if c is None else 7 * (c - best),
+              "vs_now": None if c is None or g["base"] is None else 7 * (c - g["base"])}
+             for ka, row in zip(g["a"], g["cost"]) for kb, c in zip(g["b"], row)]
+    return {"rows": rows_}
+
+
+@cached
+def week_better(profile, chain, cooked, excluded, min3, flip, limits, pills, own, week, recipes=""):
+    """The "better changes" list (week.better_changes), with names and the meals in words."""
+    m = week_model(profile, chain, cooked, excluded, min3, flip, limits, pills, own, recipes)
+    b = W.better_changes(m, week)
+
+    def words(c):
+        ps = c["positions"]
+        rec = W.RECIPES[week["meals"][ps[0]]["recipe"]]["name"]
+        when = ", ".join(W.LABEL[p] for p in ps)
+        amount = f", {c['grams']:.0f} g" if c["grams"] is not None else ""
+        return {**c, "meal": f"{when}: {rec}", "change": f"{c['slot']}: {label(c['to'])}{amount} instead of "
+                                                          f"{label(c['from']) if c['from'] else 'nothing'}"}
+    return {"savings": [words(c) for c in b["savings"]], "nicer": [words(c) for c in b["nicer"]]}

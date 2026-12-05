@@ -1,5 +1,5 @@
-"""Plan: the result. The price, your own foods, the basket (pure) or the week of meals (realistic), what your foods and
-ticks changed, and the nutrient check. Downloads: every table as CSV, the whole plan as a ZIP."""
+"""Plan: the result. The price, your own foods, the basket (pure) or your week of meals (plan mode, weekpage.py), what
+your foods and ticks changed, and the nutrient check. Downloads: every table as CSV, the whole plan as a ZIP."""
 import pandas as pd
 import streamlit as st
 
@@ -7,7 +7,7 @@ import appcore as A
 import ui
 
 c = ui.ctx()
-ss, chain, real, own = c.ss, c.chain, c.real, c.own
+ss, chain, own = c.ss, c.chain, c.own
 pure = c.pure
 
 st.title("Plan")
@@ -21,7 +21,9 @@ def per_of(key):
 def my_foods_box():
     """Pick foods you'll eat anyway, with an amount; the plan fills in the rest around them."""
     with st.container(border=True):
-        st.markdown("**My foods** · what you want to eat anyway. The plan fills in the rest around it. "
+        st.markdown("**My foods** · what you want to eat anyway. " +
+                    ("In plan mode: eaten outside the meals (the milk in your coffee, a daily apple); the week is "
+                     "planned around it. " if c.plan else "The plan fills in the rest around it. ") +
                     "Double-click a cell to change it.")
         choices = A.food_choices(chain)
         pick = st.selectbox("Add a food", list(choices), format_func=choices.get, index=None, key=f"own_pick_{ss.own_v}",
@@ -89,7 +91,7 @@ def limits_box():
             ss.food_limits = new
             ss.food_limits_v += 1
             st.rerun()
-        st.caption("A limit counts all of that food or kind you eat: on its own and, in the realistic week, in dinners. "
+        st.caption("A limit counts all of that food or kind you eat: on its own and, in plan mode, in your meals too. "
                    "A food at its limit says so in the plan, and your limits are in the nutrient check; *Why this diet* "
                    "shows what each one costs. Too tight a limit gives no plan, with a message saying which one.")
 
@@ -101,9 +103,6 @@ def impossible(why, intro):
         return
     lines = [f"- **{m['nutrient']}** would be {m['intake']:,.4g} {m['unit']}; the {m['side']} is {m['limit']:,.4g}."
              for m in why["misses"]]
-    if why.get("rules"):
-        lines.append(f"- The meal rules leave no room: {why['n_dinners']} dinner(s) are left with these settings. "
-                     "Try a looser strictness, or take off a category tick.")
     for a in why["amounts"]:
         per = per_of(a["key"])
         f = 7 if per == "week" else 1
@@ -126,7 +125,7 @@ def change_note(now, before):
     return {"delta": f"{'+' if d >= 0 else '-'}€{abs(d):.2f}", "help": f"Compared with the plan {c.compare_with}."}
 
 
-def compare_block(now, before, dinners=False):
+def compare_block(now, before):
     """The before-and-after, folded away under the plan: the tile on top already has the price change. The label stays
     the same whatever is compared, because an expander closes itself when its label changes."""
     if not c.compare_with:
@@ -147,10 +146,6 @@ def compare_block(now, before, dinners=False):
             ui.table(rows_, "plan_changes", fmt={"before": "{:,.0f}", "now": "{:,.0f}", "change": "{:+,.0f}",
                                                  "€/day change": "{:+.3f}"},
                      column_config={"before": "before (g/day)", "now": "now (g/day)", "change": "change (g/day)"})
-            if dinners:
-                changed = A.compare_dinners(now, before)
-                if changed:
-                    ui.table(changed, "plan_dinner_changes")
 
 
 def ranking_block():
@@ -161,8 +156,7 @@ def ranking_block():
         rows_ = [{"chain": ui.chain_name(r["chain"]), **{k: v for k, v in r.items() if k != "chain"}} for r in c.ranking["rows"]]
         ui.table(pd.DataFrame(rows_).rename(columns={"cost": "€/day", "bent": "rules bent"}), "chains_ranked",
                  fmt={"€/day": "€{:.2f}"})
-        st.caption("Empty: no plan at that chain with these settings. The chain is picked on price alone"
-                   + (", so a cheaper week may bend more meal rules." if real else "."))
+        st.caption("Empty: no plan at that chain with these settings. The chain is picked on price alone.")
 
 
 def price_tiles(result, base, fourth):
@@ -218,7 +212,10 @@ my_foods_box()
 limits_box()
 ui.left_out_box("plan")
 
-if not real:
+if c.plan:
+    import weekpage
+    weekpage.render(c)
+else:
     if not pure["ok"]:
         impossible(pure["why"], "**No adequate diet with these settings.** Change your own foods or limits, put back "
                                 "excluded foods or categories, or change the calories or protein target.")
@@ -226,8 +223,8 @@ if not real:
         price_tiles(pure, c.pure_base, ("Foods in the basket", str(len(pure["basket"])), f"of {pure['n_foods']} available"))
         st.caption("**Pure** is the bare linear program: the cheapest grams per day that meet every limit, from any food "
                    "and in any amount (until you set limits), so flour may be eaten as such (counted as baked). Switch "
-                   "*Mode* to *realistic* in "
-                   "the sidebar for meals, whole packs and a shopping list."
+                   "*Mode* to *plan* in the sidebar for a week of meals from recipes that you change yourself, with "
+                   "a shopping list."
                    + (f" The cost of €{ss.food_cost:.2f} per food isn't in the price: it takes the basket from "
                       f"{pure['bare']['n']} foods to {len(pure['basket'])}, and adds "
                       f"€{pure['cost'] - pure['bare']['cost']:.3f} a day to what the food costs." if ss.food_cost else ""))
@@ -254,44 +251,5 @@ if not real:
         downloads([{k: v for k, v in r.items() if k not in ("key",)} for r in rows_], "basket")
         compare_block(pure, c.pure_base)
         nutrient_check(pure, pure["binding"])
-elif c.R is None:
-    st.info(("Realistic mode solves a week of meals (10 to 20 s per setting). " if c.week_ranked else
-             f"The cheapest chain takes a week of meals at all {len(A.chains())} chains (about 2 minutes). ") +
-            "Press **Solve** in the sidebar. Results are cached, so settings you solved before show at once.")
-elif not c.R["ok"]:
-    impossible(c.R["why"], "**No feasible week with these settings.** Change your own foods or limits, take off a "
-                           "category tick, or try a looser strictness.")
-else:
-    R = c.R
-    price_tiles(R, c.R_base, ("vs pure LP", f"+€{R['cost'] - pure['cost']:.2f}" if pure["ok"] else "-",
-                              "the price of meals, packs and rules"))
-    ranking_block()
-    if R["bent"]:
-        st.warning("Rules bent: " + "; ".join(
-            f"**{b['rule']}** (keeping it costs €{b['saving_day']:.2f}/day more)" if b["saving_day"] is not None
-            else f"**{b['rule']}** (keeping it is infeasible)" for b in R["bent"]))
-    else:
-        st.success("All meal rules kept.")
-    st.subheader("Dinners", anchor="dinners")
-    st.caption(f"{R['n_dishes']} NEVO dishes are priceable at {ui.chain_name(chain)}; these are the week's.")
-    ui.table(pd.DataFrame(R["dinners"]).rename(columns={"g_per_evening": "g per evening", "hands_on_min": "hands-on min",
-                                                        "eur_portion": "€/portion", "nevo_dish": "NEVO dish"}),
-             "dinners", fmt={"g per evening": "{:,.0f}", "€/portion": "€{:.2f}"})
-    a, b = st.columns([1.2, 1.5])
-    with a:
-        st.subheader("Eaten as such", anchor="eaten-as-such")
-        st.caption("Brunch, sides and snacks. ✗, ✗ kind and cook work as in the pure plan; after Apply, press **Solve** again.")
-        direct = [{**d, "kind": A.K.KIND.get(d["key"], ""),
-                   "note": ", ".join(n for n, on in [("⚠ meant to be cooked", d["raw_warn"]),
-                                                     ("at your limit", d.get("at_limit"))] if on)}
-                  for d in R["direct"]]
-        ui.tick_table(direct, ["food", "kind", "amount"] + (["note"] if any(d["note"] for d in direct) else []), {}, "week")
-    with b:
-        st.subheader("Shopping list", anchor="shopping-list")
-        st.caption(f"At {ui.chain_name(chain)}, every week; pantry items last several weeks.")
-        shop = pd.DataFrame(R["shop"]).rename(columns={"eur_week": "€/week"})
-        ui.table(shop, "shopping_list", fmt={"€/week": "€{:.2f}"}, download=False)
-    downloads(R["shop"], "shopping_list")
-    compare_block(R, c.R_base, dinners=True)
-    nutrient_check(R)
-ui.sources("nevo", "prices", "limits", "cooking")
+if not c.plan:
+    ui.sources("nevo", "prices", "limits", "cooking")

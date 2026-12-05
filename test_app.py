@@ -1,10 +1,13 @@
 """Smoke test of the app: every page (charts included) renders without errors in several settings.
 nix-shell --run 'python3 test_app.py'   (uses a temporary settings file; the cache is the normal one)
+--quick stops after the first section (every page renders once, the sums add up): the pre-commit hook runs that.
 
 The app has one page per file in views/; the sidebar (app.py) is drawn on every page. `at` stays on the page it was
 last switched to, so a check of the Foods or Settings page switches there first and back to the Plan page after."""
+import copy
 import json
 import os
+import sys
 import re
 import tempfile
 import time
@@ -14,6 +17,8 @@ from streamlit.testing.v1 import AppTest
 _tmp = tempfile.mkdtemp()
 os.environ["NEVO_DIET_SETTINGS"] = os.path.join(_tmp, "settings.json")
 os.environ["NEVO_DIET_PROFILES"] = os.path.join(_tmp, "profiles.json")
+os.environ["NEVO_DIET_WEEK"] = os.path.join(_tmp, "week.json")
+os.environ["NEVO_DIET_RECIPES"] = os.path.join(_tmp, "recipes.json")
 # Most of these tests compare with the plain LP. The cost per food has its own section at the end.
 open(os.environ["NEVO_DIET_SETTINGS"], "w").write(json.dumps({"food_cost": 0.0}))
 PAGES = ["plan", "nutrients", "why", "foods", "supplements", "dishes", "profile", "data", "howto", "about", "settings"]
@@ -40,6 +45,9 @@ def every_page(what):
 
 
 at = AppTest.from_file("app.py", default_timeout=600).run()
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import ui as _ui  # noqa: E402
+ui_cheapest = _ui.chain_name("cheapest")
 check(at, "pure, avg_man, ah")
 every_page("pure, avg_man, ah")
 import appcore as A
@@ -64,6 +72,9 @@ _zero = [{**x, "amount": 0.0, "pct": 0.0, "day_total": 0.0} if x["nutrient"] == 
 _spec = C.macro_split(_zero, "light").to_dict()
 assert "free sugars (0 g)" in json.dumps(_spec), "the free sugars column must be drawn at 0 g"
 print("macro chart: free sugars keep their column at 0 g")
+if "--quick" in sys.argv:  # the pre-commit hook's tier (~6 s); the full run takes ~7 min
+    print("quick run: stopped after the first section (run without --quick for everything)")
+    raise SystemExit
 # Wiggle room: no food that fits in a diet within 5% is missing (the old screen skipped foods entering under 100 g).
 _w = A.wiggle(profile="avg_man", chain="ah", cooked=True, excluded=[], min3=False)
 _v = A.worth(profile="avg_man", chain="ah", cooked=True, excluded=[], min3=False)
@@ -129,29 +140,22 @@ at.session_state["excluded"] = ["flour_wholemeal", "flour_white"]
 at.run()
 check(at, "pure, flours excluded")
 at.session_state["excluded"] = []
-at.session_state["mode"] = "realistic"
+at.session_state["mode"] = "plan"
 at.run()
-check(at, "realistic before Solve")
-for b in at.button:
-    if b.label.startswith("Solve"):
-        b.click().run()
-check(at, "realistic, solved")
-print("bent:", [w.value for w in at.warning])
-every_page("realistic, solved")
-at.session_state["strictness"] = "strict"
-at.run()
-for b in at.button:
-    if b.label.startswith("Solve"):
-        b.click().run()
-check(at, "realistic, strict")
+check(at, "plan mode")
+assert "food_cost" not in [n_.key for n_ in at.sidebar.number_input], "no cost per food in plan mode"
+_opts = at.sidebar.selectbox(key="chain").options
+assert ui_cheapest in _opts and _ui.chain_name("all") not in _opts, "plan mode: cheapest chain yes, every chain no"
+assert any(e.label == "Your week at every chain" for e in at.expander)
+every_page("plan mode")
 # ---------------- your own foods and the category ticks ----------------
 import categories as CAT
 
 KW = dict(profile="avg_man", chain="ah", cooked=True, min3=False)
-at.session_state["mode"], at.session_state["strictness"] = "pure", "medium"
+at.session_state["mode"] = "pure"
 at.session_state["excluded"] = []
 at.run()
-assert at.session_state["chain"] == "ah" and at.metric[0].value == f"€{base_cost:.2f}", "back from realistic, the chain should stay"
+assert at.session_state["chain"] == "ah" and at.metric[0].value == f"€{base_cost:.2f}", "back from plan mode, the chain should stay"
 foods = {f["key"]: f for f in A.P.FOODS.values()}
 assert not [k for k in foods if not CAT.FOOD_CATS[k]], "every food needs a category"
 by_name = lambda n: next(k for k, f in foods.items() if f["name"] == n)
@@ -310,74 +314,73 @@ at.run()
 assert at.error and "EPA+DHA" in at.error[0].value, [e.value for e in at.error]
 print("vegan:", at.error[0].value.split("\n\n")[1])
 
-# the realistic week
-def solve_it():
-    at.run()
-    for b in at.button:
-        if b.label.startswith("Solve"):
-            b.click().run()
-    assert not at.exception
+# ---------------- plan mode: your week with My foods, ticks and limits ----------------
+WK = A.week_kw(dict(profile="avg_man", excluded=[], min3=False, flip=[], limits=[], pills=None, own=[]), "ah")
 
 
-REAL = dict(profile="avg_man", chain="ah", cooked=True, excluded=[], strictness="medium", pattern="brunch", batch=True)
-at.session_state["mode"], at.session_state["no_categories"] = "realistic", []
+def week_of(**changes):
+    """The suggested week for these settings, as plan mode shows it (None if there's no week)."""
+    kw = {**WK, **changes}
+    s_ = A.week_suggest(**kw, variety=3)
+    return A.week_view(kw, s_["week"]) if s_["ok"] else None
+
+
+at.session_state["mode"], at.session_state["no_categories"] = "plan", []
 at.session_state["my_foods"] = [{"key": "milk_semi", "grams": 500.0, "how": "exactly", "per": "day"}]
-solve_it()
-check(at, "realistic: 500 g milk")
-assert [e.label for e in at.expander if "What changed" in e.label] and at.metric[0].delta.startswith("+€")
-real0 = A.realistic(**REAL, no_cats=[], own=[])
-real1 = A.realistic(**REAL, no_cats=[], own=[["milk_semi", 500.0, True]])
-assert real1["ok"] and real1["cost"] > real0["cost"] and any(d["food"] == "Milk semi-skimmed ★" and d["amount"] == "500 g" for d in real1["direct"])
-assert any(s["food"] == "Milk semi-skimmed" for s in real1["shop"]) and A.compare(real1, real0, [["milk_semi", 500.0, True]])[0]["food"] == "Milk semi-skimmed"
-print(f"realistic: €{real0['cost']:.2f} -> €{real1['cost']:.2f}, milk on the shopping list as {next(s['buy'] for s in real1['shop'] if s['food'] == 'Milk semi-skimmed')}")
-at.session_state["my_foods"] = [{"key": "milk_semi", "grams": 500.0, "how": "at least", "per": "day"}]
-solve_it()
-real2 = A.realistic(**REAL, no_cats=[], own=[["milk_semi", 500.0, False]])
-assert next(float(d["amount"].split()[0]) for d in real2["direct"] if d["food"] == "Milk semi-skimmed ★") >= 500
-# a food the week wouldn't eat as such, and one the chain doesn't sell
+at.run()
+check(at, "plan: 500 g milk")
+wk0, wk1 = week_of(), week_of(own=[["milk_semi", 500.0, True]])
+assert wk1["ok"] and wk1["cost"] > wk0["cost"] and any(r["food"] == "Milk semi-skimmed" and r["amount"] == "500 g a day"
+                                                       for r in wk1["own"]), wk1["own"]
+assert any(s_["food"] == "Milk semi-skimmed" for s_ in wk1["shopping"])
+print(f"plan: €{wk0['cost_week']:.2f} -> €{wk1['cost_week']:.2f} a week with 500 g milk outside the meals, bought as "
+      + next(s_["buy"] for s_ in wk1["shopping"] if s_["food"] == "Milk semi-skimmed"))
+wk2 = week_of(own=[["milk_semi", 500.0, False]])
+assert wk2["ok"] and wk2["grams"]["milk_semi"] >= 500 - 1e-6
+# a food the chain doesn't sell: priced at another chain, with a ⚠ on the shopping list
 at.session_state["my_foods"] = [{"key": away, "grams": 50.0, "how": "exactly", "per": "day"}]
-solve_it()
-check(at, f"realistic: {A.label(away)[:20]} from elsewhere")
-assert any("⚠" in s["product"] for s in A.realistic(**REAL, no_cats=[], own=[[away, 50.0, True]])["shop"])
+at.run()
+check(at, f"plan: {A.label(away)[:20]} from elsewhere")
+assert any("⚠" in s_["product"] for s_ in week_of(own=[[away, 50.0, True]])["shopping"])
 at.session_state["my_foods"] = []
-# ticks: a dinner with the ingredient goes; a cooking basic stays in dinners but isn't eaten as such
+# ticks and kinds leave the recipes too
 at.session_state["no_categories"] = ["grain"]
-solve_it()
-check(at, "realistic: no grain products")
-nog = A.realistic(**REAL, no_cats=["grain"], own=[])
-assert nog["ok"] and nog["n_dishes"] < real0["n_dishes"] and not [g for g in nog["grams"] if "grain" in CAT.FOOD_CATS.get(g, ())]
-at.session_state["no_categories"] = ["fats"]
-solve_it()
-check(at, "realistic: no fats and oils")
-nof = A.realistic(**REAL, no_cats=["fats"], own=[])
-assert nof["ok"] and nof["n_dishes"] == real0["n_dishes"], "dinners keep their spoon of oil"
-assert not [d for d in nof["direct"] if d["group"] == "fat"], "but no fat eaten as such"
-norice_wk = A.realistic(**{**REAL, "excluded": sorted(K.members(["rice"]))}, no_cats=[], own=[])
-assert norice_wk["ok"] and not [g for g in norice_wk["grams"] if K.KIND.get(g) == "rice"], "no rice, in dinners neither"
-print(f"realistic, no rice (kind): €{norice_wk['cost']:.2f}/day, {len(norice_wk['dinners'])} dinners")
-# a limit counts what dinners use as well: potatoes at most 300 g a week, hutspot and stamppot included
+at.run()
+check(at, "plan: no grain products")
+nog = week_of(excluded=A.effective_excluded([], ["grain"]))
+assert nog["ok"] and not [g for g in nog["grams"] if "grain" in CAT.FOOD_CATS.get(g, ())]
+norice = week_of(excluded=sorted(K.members(["rice"])))
+assert norice["ok"] and not [g for g in norice["grams"] if K.KIND.get(g) == "rice"], "no rice, in recipes neither"
+print(f"plan, no grain: €{nog['cost_week']:.2f} a week; no rice: €{norice['cost_week']:.2f}")
+# a limit counts what the meals use as well: potatoes at most 300 g a week
+at.session_state["no_categories"] = []
 at.session_state["food_limits"] = [{"key": "kind:potatoes", "grams": 300.0, "per": "week"}]
-at.session_state["no_categories"] = []
-solve_it()
-check(at, "realistic: potatoes <= 300 g a week")
-pot_wk = A.realistic(**REAL, no_cats=[], own=[], limits=A.limit_spec(at.session_state["food_limits"]))
-pot_g = sum(g for k, g in pot_wk["grams"].items() if K.KIND.get(k) == "potatoes")
-pot_row = next(r for r in pot_wk["reqs"] if r["kind"] == "food")
-assert pot_wk["ok"] and pot_g <= 300 / 7 + 1e-3 and abs(pot_row["intake"] - pot_g) < 1e-3, (pot_g, pot_row)
+at.run()
+check(at, "plan: potatoes <= 300 g a week")
+pot = week_of(limits=A.limit_spec(at.session_state["food_limits"]))
+pot_g = sum(g for k, g in pot["grams"].items() if K.KIND.get(k) == "potatoes")
+pot_row = next(r for r in pot["reqs"] if r["kind"] == "food")
+assert pot["ok"] and pot_g <= 300 / 7 + 1e-3 and abs(pot_row["intake"] - pot_g) < 1e-3, (pot_g, pot_row)
+# stamppot on three evenings needs more potatoes than that: the limit counts the meals, so it's what the week misses
+_kwl = {**WK, "limits": A.limit_spec(at.session_state["food_limits"])}
+_mp = A.week_model(**_kwl)
+_wp = json.loads(json.dumps(pot["week"]))
+for _d in ("mon", "tue", "wed"):
+    _wp["meals"][_d] = A.W.new_meal("stamppot", A.W.best_foods(_mp, "stamppot", _mp.c))
+_vp = A.week_view(_kwl, _wp)
+assert not _vp["ok"] and any("potato" in x["nutrient"].lower() for x in _vp["misses"]), _vp.get("misses")
 at.session_state["food_limits"] = []
-# without the old meal rules any food sold at >= 3 chains may be eaten as such, in any amount; flour too
-_ah = lp.load(chain="ah")
-assert M.direct_ok(_ah, _ah.keys.index("flour_wholemeal"))
-print(f"realistic, potatoes <= 300 g a week: €{pot_wk['cost']:.2f}/day, {pot_g:.0f} g a day bought, dinners included")
-# impossible week
-at.session_state["no_categories"] = []
+print(f"plan, potatoes <= 300 g a week: met by the suggestion ({7 * pot_g:.0f} g); stamppot 3 evenings misses it")
+# impossible: 3 litres of milk a day outside the meals
 at.session_state["my_foods"] = [{"key": "milk_semi", "grams": 3000.0, "how": "exactly", "per": "day"}]
-solve_it()
-assert at.error and "calcium" in at.error[0].value and "most that still works" in at.error[0].value, [e.value for e in at.error]
-print("impossible week:", at.error[0].value.split("\n\n")[1].replace("\n", " "))
+at.run()
+assert not at.exception and at.error, "no week: said so, no crash"
+print("impossible week:", at.error[0].value[:120].replace("\n", " "))
 at.session_state["my_foods"] = []
 # ---------------- the "cheapest chain" option ----------------
-at.session_state["mode"], at.session_state["chain"], at.session_state["no_categories"] = "pure", "cheapest", []
+at.session_state["mode"], at.session_state["no_categories"] = "pure", []
+at.run()
+at.session_state["chain"] = "cheapest"
 at.run()
 check(at, "pure, cheapest chain")
 pure_at = {ch: A.pure(profile="avg_man", chain=ch, cooked=True, excluded=[], min3=False, own=[]) for ch in A.chains()}
@@ -386,23 +389,33 @@ assert at.metric[0].value == f"€{pure_at[pure_best]['cost']:.2f}", (at.metric[
 assert at.session_state["chain"] == "cheapest" and any(A.CHAIN_NAMES[pure_best] in c_.value for c_ in at.caption)
 assert any(e.label == "Every chain compared" for e in at.expander)
 print(f"pure: cheapest chain is {pure_best}")
-at.session_state["mode"] = "realistic"
+at.session_state["mode"] = "plan"
 at.run()
-WEEK = {**{k: v for k, v in REAL.items() if k != "chain"}, "food_cost": 0.0}
-assert not at.exception
-if not A.week_prices.is_cached(**WEEK, no_cats=[], own=[]):       # with an earlier run in the cache there's no wait
-    assert not [m for m in at.metric if m.label == "€ per day"], "no week before Solve: the pure LP's pick is only a stand-in"
-    assert any("Press **Solve** to compare" in c_.value for c_ in at.caption)
-solve_it()
-check(at, "realistic, cheapest chain")
-weeks = {ch: A.realistic(**WEEK, chain=ch, no_cats=[], own=[]) for ch in A.chains()}
-week_best = min((ch for ch in weeks if weeks[ch]["ok"]), key=lambda ch: weeks[ch]["cost"])
-assert A.week_prices(**WEEK, no_cats=[], own=[])["best"] == week_best
-assert at.metric[0].value == f"€{weeks[week_best]['cost']:.2f}", (at.metric[0].value, week_best)
-print(f"realistic: cheapest chain is {week_best}: " + ", ".join(f"{ch} {w['cost']:.2f}" for ch, w in weeks.items() if w["ok"]))
+assert not at.exception and at.session_state["chain"] == "cheapest", "plan mode keeps 'cheapest chain'"
+_wr = A.week_chains(**{k: v for k, v in WK.items() if k != "chain"}, week=at.session_state["week"])
+_wch = _wr["rows"]
+assert len([r for r in _wch if r["cost"] is not None]) >= 7, _wch
+_best = min((r for r in _wch if r["cost"] is not None), key=lambda r: r["till"])
+assert _wr["best"] == _best["chain"], "cheapest at the till"
+assert (at.metric[0].value, at.metric[1].value) == (f"€{_best['cost']:.2f}", f"€{_best['till']:.2f}"), (at.metric[1].value, _best)
+assert any(A.CHAIN_NAMES[_best["chain"]] in c_.value and "at the till" in c_.value for c_ in at.sidebar.caption), "the note names it"
+assert all(r["till"] >= r["cost"] - 0.01 for r in _wch if r["cost"] is not None), "the till is at least what you eat"
+print(f"plan: cheapest chain is {_best['chain']}; your week at every chain: " +
+      ", ".join(f"{r['chain']} €{r['cost']:.2f} (till €{r['till']:.2f})" for r in _wch if r["cost"]))
+# the automatic chain follows a change to the week: switch every evening's dinner off but one, then back
+_before = copy.deepcopy(at.session_state["week"])
+at.session_state["week"] = {**_before, "meals": {p: ({**ml, "off": True} if p in A.W.DAYS[1:] else ml)
+                                                 for p, ml in _before["meals"].items()}}
+at.run()
+_wr2 = A.week_chains(**{k: v for k, v in WK.items() if k != "chain"}, week=at.session_state["week"])
+assert not at.exception and _wr2["best"] and at.metric[0].value == f"€{next(r['cost'] for r in _wr2['rows'] if r['chain'] == _wr2['best']):.2f}"
+print(f"plan: six evenings out, cheapest chain {_wr2['best']}")
+at.session_state["week"] = _before
+at.run()
 at.session_state["mode"] = "pure"
 at.run()
-assert at.session_state["chain"] == "cheapest", "the option exists in both modes, so it should stay"
+at.session_state["chain"] = "cheapest"
+at.run()
 at.session_state["kcal"], at.session_state["protein"] = 800.0, 500.0
 at.run()
 assert not at.exception and at.error and any("No chain has a plan" in c_.value for c_ in at.caption)
@@ -427,11 +440,6 @@ at.session_state["chain"] = "cheapest"
 at.run()
 _rank = A.chain_prices(profile="avg_man", cooked=True, excluded=[], min3=False, own=[], food_cost=0.02)
 assert at.metric[0].value == f"€{_rank['rows'][0]['cost']:.2f}"
-WEEK0 = dict(profile="avg_man", chain="ah", cooked=True, excluded=[], strictness="medium", pattern="brunch", batch=True, no_cats=[], own=[])
-w0, w1 = A.realistic(**WEEK0), A.realistic(**WEEK0, food_cost=0.02)
-assert w1["ok"] and len(w1["direct"]) < len(w0["direct"]), "fewer foods eaten as such"
-assert abs(sum(s["eur_week"] for s in w1["shop"]) / 7 - w1["cost"]) < 0.05, "the week's price is the shopping list, without the cost per food"
-print(f"realistic: {len(w0['direct'])} foods as such €{w0['cost']:.2f} -> {len(w1['direct'])} foods €{w1['cost']:.2f}; smallest now " + min((d for d in w1["direct"] if d["g_day"]), key=lambda d: d["g_day"])["amount"])
 # ---------------- allergies ----------------
 at.session_state["food_cost"], at.session_state["chain"], at.session_state["mode"] = 0.0, "ah", "pure"
 name_of = lambda k: A.label(k)
@@ -459,13 +467,11 @@ for tick, out_, in_ in [
     got = A.pure(profile="avg_man", chain="ah", cooked=True, excluded=A.effective_excluded([], [tick]), min3=False, own=[])
     assert not [b for b in got["basket"] if b["key"] in have], tick
     print(f"no {CAT.LABEL[tick]:10} {len(have):4} foods out, " + (f"€{got['cost']:.2f}/day" if got["ok"] else "no plan: " + ", ".join(m["nutrient"] for m in got["why"]["misses"])))
-for tick in ("x_gluten", "x_milk", "x_peanut"):         # a real week: no dinner and nothing on the list has it
-    wk = A.realistic(**REAL, no_cats=[tick], own=[])
-    assert wk["ok"], tick
+for tick in ("x_gluten", "x_milk", "x_peanut"):         # a week of recipes: nothing in it has it
+    wk = week_of(excluded=A.effective_excluded([], [tick]))
+    assert wk and wk["ok"], tick
     assert not [g for g in wk["grams"] if g in CAT.members([tick])], tick
-    codes = [d["nevo_dish"].split("NEVO ")[1].rstrip(")") for d in wk["dinners"]]
-    assert not [c_ for c_ in codes if tick in CAT.of_code(c_)], tick
-    print(f"realistic, no {CAT.LABEL[tick]}: €{wk['cost']:.2f}/day, {wk['n_dishes']} dinners to choose from")
+    print(f"plan, no {CAT.LABEL[tick]}: €{wk['cost_week']:.2f} a week")
 # your own food against your allergy tick: it stays, and the app says so
 at.session_state["no_categories"], at.session_state["my_foods"] = ["x_gluten"], [{"key": "oats", "grams": 50.0, "how": "exactly", "per": "day"}]
 at.run()
@@ -478,9 +484,9 @@ assert not at.exception and set(at.session_state["excluded"]) >= set(foods), "ev
 page("plan")
 assert any("Every food is excluded" in i.value for i in at.info), "says so, no crash"
 every_page("every food excluded")
-for ch, mode in (("cheapest", "pure"), ("all", "pure"), ("ah", "realistic"), ("cheapest", "realistic")):
+for ch, mode in (("cheapest", "pure"), ("all", "pure"), ("ah", "plan"), ("dirk", "plan"), ("cheapest", "plan")):
     at.session_state["chain"], at.session_state["mode"] = ch, mode
-    solve_it()
+    at.run()
     assert not at.exception, (ch, mode, at.exception)
 at.session_state["chain"], at.session_state["mode"] = "ah", "pure"
 at.session_state["excluded"] = [k for k in at.session_state["excluded"] if k not in ("oats", "milk_semi", "peanuts")]
@@ -508,14 +514,15 @@ check(at, "pure, 200 g fruit")
 _fp = A.pure(profile=A.person("avg_man", fruit=200.0), chain="ah", cooked=True, excluded=[], min3=False)
 _g = sum(b["g_day"] for b in _fp["basket"] if b["food"] in _whole)
 assert _g >= 200 - 1e-3 and _fp["cost"] > base_cost, (_g, _fp["cost"])
-at.session_state["mode"] = "realistic"
-solve_it()
-check(at, "realistic, 200 g fruit")
-every_page("realistic, 200 g fruit")
-_fw = A.realistic(**{**REAL, "profile": A.person("avg_man", fruit=200.0)}, no_cats=[], own=[])
-_gw = sum(d["g_day"] for d in _fw["direct"] if d["food"].rstrip(" ★") in _whole)
-assert _gw >= 200 - 1e-3, _gw
-print(f"fruit: pure €{base_cost:.2f} -> €{_fp['cost']:.2f} ({_g:.0f} g), realistic {_gw:.0f} g whole fruit a day")
+at.session_state["mode"] = "plan"
+at.run()
+check(at, "plan, 200 g fruit")
+every_page("plan, 200 g fruit")
+_kwf = {**WK, "profile": A.person("avg_man", fruit=200.0)}
+_fw = A.week_view(_kwf, A.week_suggest(**_kwf, variety=3)["week"])
+_gw = sum(g for k, g in _fw["grams"].items() if A.label(k) in _whole)
+assert _fw["ok"] and _gw >= 200 - 1e-3, _gw
+print(f"fruit: pure €{base_cost:.2f} -> €{_fp['cost']:.2f} ({_g:.0f} g), your week {_gw:.0f} g whole fruit a day")
 # ---------------- cooking: per-food ticks ----------------
 import lp
 _m = lp.load(chain="ah")
@@ -558,8 +565,8 @@ _i = _e.keys.index("b12_1000")
 assert _e.lb[_i] == _e.cap[_i] == 1 / 7 and _e.pills["b12_1000"]["free"] and _e.c[_i] == 0, "exact, and free off-chain"
 assert abs(lp.solve(_e)[0].x[_i] - 1 / 7) < 1e-9
 assert all(abs(7 * n - round(7 * n)) < 1e-6 for n in _fw["units"].values()) and _fw["units"], \
-    "the realistic week takes supplements in whole units a week"
-at.session_state["mode"], at.session_state["fruit"], at.session_state["chain"] = "pure", 0.0, "ah"   # the fruit test left realistic
+    "your week takes supplements in whole units a week"
+at.session_state["mode"], at.session_state["fruit"], at.session_state["chain"] = "pure", 0.0, "ah"   # the fruit test left plan mode
 for _mode in ("ticked", "priced", "all"):
     at.session_state["pill_mode"] = _mode
     page("supplements")
@@ -591,4 +598,119 @@ for k_, v_ in A.DEFAULTS.items():
 assert json.loads(open(os.environ["NEVO_DIET_SETTINGS"]).read())["my_foods"] == []
 assert "Test Person" not in str(A.DEFAULTS)
 print("reset everything: back to the defaults")
+
+# This week (week.py): recipes with slots, sliders and locks, at the default settings.
+import copy
+import lp
+import week as W
+assert W.check() == [], W.check()
+_kw = A.week_kw(dict(profile="avg_man", excluded=[], min3=False, flip=[], limits=[], pills=None, own=[]), "ah")
+_m = A.week_model(**_kw)
+_s = A.week_suggest(**_kw, variety=3)
+_v = A.week_view(_kw, _s["week"])
+assert _s["ok"] and _v["ok"] and all(r["ok"] for r in _v["reqs"]), "the suggestion meets every limit"
+assert _s["cost"] - 1e-9 <= _v["cost"] < _s["cost"] + 0.01 and _v["cost"] >= lp.solve(_m)[0].fun - 1e-9, "whole tablets cost a little"
+assert _v["units"] and all(abs(7 * u - round(7 * u)) < 1e-6 for u in _v["units"].values()), "whole tablets a week"
+assert _v["till_week"] >= _v["cost_week"] - 1e-6 and all(r["buy"] for r in _v["shopping"] if "g" in r["used a week"])
+_din = [ml for ml in _v["meals"] if ml["pos"] in W.DAYS]
+assert len({ml["recipe"] for ml in _din}) >= 3, "at least 3 different dinners"
+for _a, _b in zip(_din, _din[1:]):
+    if [(s["slot"], s["food"]) for s in _a["slots"]] == [(s["slot"], s["food"]) for s in _b["slots"]]:
+        assert all(abs(x["g"] - y["g"]) < 1e-6 for x, y in zip(_a["slots"], _b["slots"])), "the same dinner, the same pan"
+for _ml in _v["meals"]:
+    for _sl in _ml["slots"]:
+        if _sl["food"] and not _sl["per"]:
+            assert _sl["lo"] - 1e-6 <= _sl["g"] <= _sl["hi"] + 1e-6, (_ml["pos"], _sl["slot"], _sl["g"])
+# By meal and by food: the same totals.
+for _n in {x["nutrient"] for x in _v["by_food"]}:
+    _a = sum(x["amount"] for x in _v["by_food"] if x["nutrient"] == _n)
+    _b = sum(x["amount"] for x in _v["by_meal"] if x["nutrient"] == _n)
+    assert abs(_a - _b) < 1e-6 * max(1, _a), (_n, _a, _b)
+assert abs(sum(x["eur"] for x in _v["money_meal"]) - _v["cost_week"]) < 1e-6
+# An evening out takes a third of a day's energy off the target; a skipped lunch takes nothing off.
+_w = copy.deepcopy(_v["week"])
+_w["meals"]["fri"]["off"] = _w["meals"]["lunch"]["off"] = True
+_vo = A.week_view(_kw, _w)
+_e0, _e1 = (next(r for r in v_["reqs"] if r["name"] == "energy")["lower"] for v_ in (_v, _vo))
+assert _vo["ok"] and abs(_e1 - _e0 * (1 - 1 / 21)) < 1e-3 * _e0 and _vo["out"] == 1, (_e0, _e1)
+assert not [s_ for ml in _vo["meals"] if ml["off"] for s_ in ml["slots"] if s_["eur_week"]], "a meal that's off costs nothing"
+# The Why page for the week: each food's price splits exactly over what it pays for.
+_X = A.week_explain(**_kw, week=_v["week"])
+assert _X["ok"] and _X["shares"] and _X["limit_costs"]
+for _f in {x["food"] for x in _X["shares"]}:
+    _sh = [x for x in _X["shares"] if x["food"] == _f]
+    assert abs(sum(x["eur_per_100g"] for x in _sh) - _sh[0]["price"]) < 1e-6, _f
+# Sandwiches: a spread per slice follows the slices.
+_w = copy.deepcopy(_v["week"])
+_w["meals"]["lunch"] = W.new_meal("sandwiches", {"Bread": "bread_wholemeal", "Spread": "margarine",
+                                                 "Topping": "peanut_butter", "Second topping": "cheese_gouda"})
+for _slot, _g in (("Bread", 175.0), ("Spread", 9.0)):
+    _w["meals"]["lunch"]["slots"][_slot].update(g=_g, lock=True)
+_vs = A.week_view(_kw, _w)
+_l = {s["slot"]: s for s in next(ml for ml in _vs["meals"] if ml["pos"] == "lunch")["slots"]}
+assert _vs["ok"] and abs(_l["Spread"]["total"] - 45) < 1e-6 and 10 * 5 - 1e-6 <= _l["Topping"]["total"] <= 30 * 5 + 1e-6
+# Impossible locks: shown with the limits missed and a fix that works.
+_w = copy.deepcopy(_v["week"])
+_w["meals"]["breakfast"] = W.new_meal("yoghurt_bowl", {"Yoghurt or quark": "yoghurt", "Muesli or oats": "oats",
+                                                       "Fruit": "banana", "Nuts": "peanuts"})
+_w["meals"]["breakfast"]["slots"]["Yoghurt or quark"].update(g=4000.0, lock=True)
+_vi = A.week_view(_kw, _w)
+assert not _vi["ok"] and _vi["misses"] and _vi["fixes"], "4 kg of yoghurt a day is too much of something"
+_f = _vi["fixes"][0]
+_w["meals"][_f["pos"]]["slots"][_f["slot"]]["lock"] = False
+assert A.week_view(_kw, _w)["ok"], "the suggested fix makes the week possible"
+# Alternatives: the food a slot has now costs +€0.
+_ml = _v["week"]["meals"]["mon"]
+_slot = next(iter(_ml["slots"]))
+_alt = A.week_alternatives(**_kw, week=_v["week"], pos="mon", slot=_slot)
+_now = next(r for r in _alt["rows"] if r["key"] == _ml["slots"][_slot]["food"])
+assert abs(_now["cost"] - _alt["base"]) < 1e-7 and len(_alt["rows"]) > 1
+# Part 2: the combination grid, the better-changes list, your own recipes.
+_parts = [s_ for s_ in _v["week"]["meals"]["mon"]["slots"] if _v["week"]["meals"]["mon"]["slots"][s_]["food"]][:2]
+_pg = A.week_pairs(**_kw, week=_v["week"], pos="mon", slot_a=_parts[0], slot_b=_parts[1])["rows"]
+_ok = [r for r in _pg if r["extra"] is not None]
+assert _ok and abs(min(r["extra"] for r in _ok)) < 1e-9 and any(r["now"] and abs(r["vs_now"]) < 1e-7 for r in _pg), \
+    "the cheapest pair is +€0, and the pair the meal has now costs what the week costs now"
+_bc = A.week_better(**_kw, week=_v["week"])
+assert all(c_["delta"] < 0 for c_ in _bc["savings"]) and all(c_["grams"] for c_ in _bc["nicer"]), _bc
+_mine = W.copy_recipe("pasta_tomato")
+assert W.check_recipe(_mine) == [] and W.check_recipe({**_mine, "name": ""}) and \
+    W.check_recipe({**_mine, "slots": _mine["slots"] + [{"slot": "x", "role": "veg", "choices": "", "optional": False, "per": ""}]})
+A.save_recipes([{**_mine, "name": "My test pasta"}])
+_kw2 = A.week_kw(dict(profile="avg_man", excluded=[], min3=False, flip=[], limits=[], pills=None, own=[]), "ah")
+assert _kw2["recipes"] and _mine["recipe"] in W.recipes_for("dinner"), "your recipe is a dinner now"
+_w = copy.deepcopy(_v["week"])
+_w["meals"]["mon"] = W.new_meal(_mine["recipe"], W.best_foods(_m, _mine["recipe"], _m.c))
+assert A.week_view(_kw2, _w)["ok"], "a week with your recipe in it"
+A.save_recipes([])
+assert _mine["recipe"] not in W.recipes_for("dinner") and A.week_kw(dict(_kw2, own=[], limits=[]), "ah")["recipes"] == ""
+_vg = A.week_view(_kw, _w)
+assert _vg["ok"] and any("recipe is gone" in n_ for n_ in _vg["notes"]), "a deleted recipe is replaced, and said"
+print(f"part 2: grid {len(_pg)} pairs, {len(_bc['savings'])} savings and {len(_bc['nicer'])} ideas, own recipe saved, "
+      "used and deleted")
+# The Plan page in plan mode: a slider locks its amount and is saved; Start again works.
+at.session_state["mode"] = "plan"
+page("plan")
+assert not at.error, [e.value for e in at.error]
+_key = next(s.key for s in at.slider if s.key and s.key.startswith("wk_g_mon_"))
+at.slider(key=_key).set_value(at.slider(key=_key).value + at.slider(key=_key).step * 5).run()
+assert not at.exception, at.exception
+_saved = json.load(open(os.environ["NEVO_DIET_WEEK"]))
+_slot = _key[len("wk_g_mon_"):]
+assert _saved["meals"]["mon"]["slots"][_slot]["lock"] and _saved["meals"]["mon"]["mine"], "moving a slider locks it"
+next(b for b in at.button if b.label.startswith("Combination grid")).click().run()
+assert not at.exception and at.get("arrow_vega_lite_chart") and any(b.label == "Use this pair" for b in at.button)
+at.toggle(key="wk_better_on").set_value(True).run()
+assert not at.exception
+next(b for b in at.button if b.label == "Copy as my recipe").click().run()
+assert not at.exception and json.load(open(os.environ["NEVO_DIET_RECIPES"])), "a copy saved"
+next(b for b in at.button if b.label == "Delete").click().run()
+assert not at.exception and json.load(open(os.environ["NEVO_DIET_RECIPES"])) == []
+next(b for b in at.button if b.label == "Yes, start again").click().run()
+assert not at.exception and not any(ml["mine"] for ml in json.load(open(os.environ["NEVO_DIET_WEEK"]))["meals"].values())
+at.session_state["mode"] = "pure"
+page("plan")
+print(f"plan mode: €{_v['cost_week']:.2f} a week from recipes (raw €{7 * lp.solve(_m)[0].fun:.2f}), €{_v['till_week']:.2f} "
+      f"at the till; evening out, by meal, price split, "
+      f"{len({ml['recipe'] for ml in _din})} dinners, locks, per slice, impossible locks and their fix, alternatives")
 print("all good")

@@ -176,8 +176,43 @@ def macro_split(rows_, t, full=50):
     return _grid(df, columns, foods, t, full, f"% of the day's total from this food (full colour from {full}%)", tip, 5)
 
 
-def money(items, t, top=15):
-    """Where the money goes: € per day per item, ranked; the tail folds into 'other'."""
+def pair_grid(rows, a_title, b_title, t):
+    """The combination grid: the foods of one slot (down) x the foods of another (across), each cell what the whole week
+    costs with that pair, in € a week more than the cheapest pair: the sequential blue from pale (the cheapest) to full
+    (the dearest). No week possible with a pair: the neutral grey. The pair the meal has now has an ink outline; only
+    the three cheapest cells and the current one carry their number, the tooltip has every cell."""
+    p = PALETTE[t]
+    df = pd.DataFrame(rows)
+    ok = df.dropna(subset=["extra"])
+    top = float(ok["extra"].max()) if len(ok) and ok["extra"].max() > 0 else 1.0
+    a_order = list(df.groupby("a", sort=False)["extra"].mean().sort_values(na_position="last").index)
+    b_order = list(df.groupby("b", sort=False)["extra"].mean().sort_values(na_position="last").index)
+    df["extra_s"] = ["no week possible" if pd.isna(v) else f"+€{v:.2f} a week" for v in df["extra"]]
+    df["now_s"] = ["" if pd.isna(v) else f"{'+' if v >= 0.005 else '−' if v <= -0.005 else '±'}€{abs(v):.2f} a week"
+                   for v in df["vs_now"]]
+    labelled = set(ok.nsmallest(3, "extra").index) | set(df.index[df["now"]])
+    df["label"] = [f"+{v:.2f}" if pd.notna(v) else "" for v in df["extra"]]
+    pos = dict(x=alt.X("b:N", sort=b_order, title=b_title, scale=alt.Scale(domain=b_order, paddingInner=0.06),
+                       axis=alt.Axis(orient="top", labelAngle=-40, ticks=False, domain=False, labelLimit=160)),
+               y=alt.Y("a:N", sort=a_order, title=a_title, scale=alt.Scale(domain=a_order, paddingInner=0.06),
+                       axis=alt.Axis(ticks=False, domain=False, labelLimit=220)))
+    tip = [alt.Tooltip("a:N", title=a_title), alt.Tooltip("b:N", title=b_title),
+           alt.Tooltip("extra_s:N", title="vs the cheapest pair"), alt.Tooltip("now_s:N", title="vs now")]
+    cells = alt.Chart(df.dropna(subset=["extra"])).mark_rect(cornerRadius=2).encode(
+        **pos, color=alt.Color("extra:Q", scale=alt.Scale(domain=[0, top], range=RAMP[t]),
+                               legend=alt.Legend(title="€ a week more than the cheapest pair", orient="top",
+                                                 gradientLength=220, titleLimit=420, format=".2f")),
+        tooltip=tip)
+    none = alt.Chart(df[df["extra"].isna()]).mark_rect(cornerRadius=2, color=p["rest"]).encode(**pos, tooltip=tip)
+    ring = alt.Chart(df[df["now"]]).mark_rect(cornerRadius=2, fill=None, stroke=p["ink"], strokeWidth=2).encode(**pos)
+    light_text = f"datum.extra >= {0.6 * top}" if t == "light" else f"datum.extra < {0.3 * top}"
+    text = alt.Chart(df.loc[sorted(labelled)].dropna(subset=["extra"])).mark_text(fontSize=10).encode(
+        **pos, text="label:N", color=alt.condition(light_text, alt.value("#ffffff"), alt.value("#0b0b0b")))
+    return _cfg((cells + none + ring + text).properties(height=(ROW + 10) * len(a_order), padding={"right": 40}), t)
+
+
+def money(items, t, top=15, per="day"):
+    """Where the money goes: € per day (or week) per item, ranked; the tail folds into 'other'."""
     p = PALETTE[t]
     df = pd.DataFrame(items).sort_values("eur", ascending=False)
     if len(df) > top + 1:
@@ -185,9 +220,9 @@ def money(items, t, top=15):
         df = pd.concat([df.iloc[:top], pd.DataFrame([{"item": f"other ({len(tail)} items)", "eur": tail.eur.sum()}])])
     df["share"] = df["eur"] / df["eur"].sum()
     base = alt.Chart(df).encode(y=alt.Y("item:N", sort=None, title=None),
-                                tooltip=[alt.Tooltip("item:N"), alt.Tooltip("eur:Q", title="€/day", format=".3f"),
+                                tooltip=[alt.Tooltip("item:N"), alt.Tooltip("eur:Q", title=f"€/{per}", format=".3f"),
                                          alt.Tooltip("share:Q", title="share", format=".0%")])
-    bars = base.mark_bar(cornerRadiusEnd=4, height=ROW - 6, color=p["series"][0]).encode(x=alt.X("eur:Q", title="€ per day"))
+    bars = base.mark_bar(cornerRadiusEnd=4, height=ROW - 6, color=p["series"][0]).encode(x=alt.X("eur:Q", title=f"€ per {per}"))
     text = base.mark_text(align="left", dx=4, fontSize=11, color=p["ink2"]).encode(
         x="eur:Q", text=alt.Text("share:Q", format=".0%"))
     return _cfg((bars + text).properties(height=ROW * len(df), padding={"right": 30}), t)
@@ -259,7 +294,7 @@ def worth(rows, t):
     return _cfg((diag + pts + labels).properties(height=520), t)
 
 
-def limit_costs(rows, t):
+def limit_costs(rows, t, per="day"):
     """What each price-setting limit costs: the change in € a day with the limit 10% looser (saves, to the left) and
     10% stricter (costs, to the right), from re-solving the LP. Two series: slots 1 and 2, with a legend."""
     p = PALETTE[t]
@@ -273,15 +308,15 @@ def limit_costs(rows, t):
     dom = ["10% looser", "10% stricter"]
     bars = alt.Chart(df.dropna(subset=["eur"])).mark_bar(height=ROW - 6, cornerRadius=3).encode(
         y=alt.Y("limit:N", sort=order, title=None),
-        x=alt.X("eur:Q", title="change in € per day (left: saves, right: costs)", axis=alt.Axis(format="+.2f")),
+        x=alt.X("eur:Q", title=f"change in € per {per} (left: saves, right: costs)", axis=alt.Axis(format="+.2f")),
         color=alt.Color("how:N", scale=alt.Scale(domain=dom, range=p["series"][:2]), legend=alt.Legend(title=None, orient="top")),
-        tooltip=[alt.Tooltip("limit:N"), alt.Tooltip("how:N", title=""), alt.Tooltip("eur:Q", title="€/day", format="+.3f"),
+        tooltip=[alt.Tooltip("limit:N"), alt.Tooltip("how:N", title=""), alt.Tooltip("eur:Q", title=f"€/{per}", format="+.3f"),
                  alt.Tooltip("estimate:Q", title="shadow-price estimate ±", format=".3f")])
     zero = alt.Chart(pd.DataFrame({"x": [0]})).mark_rule(color=p["ink2"]).encode(x="x:Q")
     return _cfg((bars + zero).properties(height=ROW * len(order)), t)
 
 
-def cost_curves(points, t, budget=None):
+def cost_curves(points, t, budget=None, per="day"):
     """Cost curves: € per day as one minimum is pushed up (x: % of the requirement). One axis for all lines."""
     p = PALETTE[t]
     df = pd.DataFrame(points).dropna(subset=["cost"])
@@ -290,14 +325,14 @@ def cost_curves(points, t, budget=None):
     nearest = alt.selection_point(nearest=True, on="pointerover", fields=["pct"], empty=False)
     base = alt.Chart(df).encode(x=alt.X("pct:Q", title="minimum pushed to … % of the requirement",
                                          scale=alt.Scale(zero=False)),
-                                y=alt.Y("cost:Q", title="€ per day"), color=alt.Color("nutrient:N", scale=sc,
+                                y=alt.Y("cost:Q", title=f"€ per {per}"), color=alt.Color("nutrient:N", scale=sc,
                                                                                       legend=alt.Legend(title=None, orient="top")))
     lines = base.mark_line(strokeWidth=2)
     pts = base.mark_point(filled=True, size=70, stroke=p["surface"], strokeWidth=2).encode(
         opacity=alt.condition(nearest, alt.value(1), alt.value(0)),
         tooltip=[alt.Tooltip("nutrient:N"), alt.Tooltip("pct:Q", title="% of requirement"),
                  alt.Tooltip("level:Q", title="minimum", format=".4g"), alt.Tooltip("unit:N"),
-                 alt.Tooltip("cost:Q", title="€/day", format=".2f")]).add_params(nearest)
+                 alt.Tooltip("cost:Q", title=f"€/{per}", format=".2f")]).add_params(nearest)
     rule = alt.Chart(df).mark_rule(color=p["grid"], strokeWidth=1).encode(x="pct:Q").transform_filter(nearest)
     end = df.sort_values("pct").groupby("nutrient").tail(1)
     labels = alt.Chart(end).mark_text(align="left", dx=6, color=p["ink2"]).encode(
@@ -358,19 +393,19 @@ def removal(nodes, t):
     return _cfg((bars + text).properties(height=ROW * len(df), padding={"right": 60}), t), df
 
 
-def chain_costs(rows, chain, t, mixed=None):
+def chain_costs(rows, chain, t, mixed=None, per="day"):
     """The same settings at every chain: € per day, the chain in use in blue, the rest grey. mixed: the price with
     every food at its cheapest chain, as a dashed rule (no single shop sells that)."""
     p = PALETTE[t]
     df = pd.DataFrame(rows).dropna(subset=["cost"])
     df["kind"] = ["chain in use" if c == chain else "other chains" for c in df.chain]
     df["cost_s"] = [f"€{v:.2f}" for v in df.cost]
-    tip = [alt.Tooltip("name:N", title="chain"), alt.Tooltip("cost:Q", title="€/day", format=".2f")]
-    if "bent" in df:
-        tip.append(alt.Tooltip("bent:Q", title="meal rules bent"))
+    tip = [alt.Tooltip("name:N", title="chain"), alt.Tooltip("cost:Q", title=f"€/{per}", format=".2f")]
+    if "swapped" in df:
+        tip.append(alt.Tooltip("swapped:Q", title="foods swapped"))
     y = alt.Y("name:N", sort=list(df.sort_values("cost").name), title=None)
     bars = alt.Chart(df).mark_bar(height=ROW - 6, cornerRadiusEnd=4).encode(
-        y=y, x=alt.X("cost:Q", title="€ per day"),
+        y=y, x=alt.X("cost:Q", title=f"€ per {per}"),
         color=alt.Color("kind:N", scale=alt.Scale(domain=["chain in use", "other chains"], range=[p["series"][0], p["rest"]]),
                         legend=alt.Legend(title=None, orient="top")), tooltip=tip)
     text = alt.Chart(df).mark_text(align="left", dx=4, fontSize=11, color=p["ink2"]).encode(

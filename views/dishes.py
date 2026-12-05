@@ -15,8 +15,8 @@ else:
     Dt = A.dishes_table(chain=chain)
     dd = pd.DataFrame(Dt["rows"]).sort_values("€/100 g").reset_index(drop=True)
     st.caption(f"{len(dd)} of NEVO's {Dt['n_total']} dishes and soups can be priced at {ui.chain_name(chain)} from their "
-               "recipe's ingredients. The ones with a name under *dinner* are the realistic week's dinners "
-               "(`data/dinners.tsv`). Nutrients are NEVO's own values for the dish, per 100 g. **Click a row** for its "
+               "recipe's ingredients. The ones with a name under *dinner* were the dinners of the old realistic week "
+               "(`data/dinners.tsv`, `meals.py`); plan mode uses its own recipes. Nutrients are NEVO's own values for the dish, per 100 g. **Click a row** for its "
                "ingredients and stand-ins.")
     st.multiselect("Nutrient columns (per 100 g)", list(A.FOOD_COLS), key="dish_columns")
     dcols = ["dish", "dinner", "€/100 g", "€ per 400 g", "group"] + [c_ for c_ in ss.dish_columns if c_ in dd]

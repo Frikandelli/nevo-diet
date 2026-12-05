@@ -67,7 +67,7 @@ def dish_model(m, chain, pattern, no_cats=()):
         if CAT.dish_blocked(code, no_cats):
             continue
         price, leaves, miss, subs, minor = D.price_dish(code, cat)
-        if price is None or any(k not in keyset and k != "_veg_median" for k in leaves):
+        if price is None or any(k not in keyset and not D.is_piece(k) for k in leaves):
             continue
         info.append({"code": code, "key": f"dish{code}", "role": role["role"], "min": int(role["hands_on_min"]),
                      "note": role["note"], "price": price, "leaves": leaves, "subs": subs, "minor": minor,
@@ -82,7 +82,7 @@ def dish_model(m, chain, pattern, no_cats=()):
             if col in lp.COMPUTED:
                 continue
             if col.startswith(lp.LIMIT_COL):         # your limit: the grams of its foods among the dish's ingredients
-                N[col][i] = sum(g * m.N[col][m.keys.index(k)] for k, g in d["leaves"].items() if k != "_veg_median")
+                N[col][i] = sum(g * m.N[col][m.keys.index(k)] for k, g in d["leaves"].items() if not D.is_piece(k))
                 continue
             v = D.num(row[D.COL[col]]) if col in D.COL else None
             N[col][i] = v or 0.0
@@ -91,7 +91,7 @@ def dish_model(m, chain, pattern, no_cats=()):
         wsum, prof = 0.0, {a: 0.0 for a in lp.AMINO}
         animal = False
         for k, g in d["leaves"].items():
-            if k == "_veg_median":
+            if D.is_piece(k):
                 continue
             ii = m.keys.index(k)
             animal |= m.groups[ii] in ANIMAL
@@ -123,7 +123,7 @@ def build(mm, info, pk, chain, pattern, penalty, forced=None, no_batch=False, fo
     foods = [i for i in range(n_food)]
     own = {i for i in foods if mm.lb[i] > 0}             # your own foods: eaten as such, whatever direct_ok says
     direct = [i for i in foods if direct_ok(mm, i) or i in own]
-    used_in_dish = {mm.keys.index(k) for d in info for k in d["leaves"] if k != "_veg_median"}
+    used_in_dish = {mm.keys.index(k) for d in info for k in d["leaves"] if not D.is_piece(k)}
     active = sorted(set(direct) | used_in_dish)
     kind = {i: (P.shelf(mm.keys[i], mm.groups[i], pk.get(mm.keys[i], (0, 0, ""))[2]) if mm.unit_g[i] else "pantry")
             for i in active}
@@ -146,9 +146,9 @@ def build(mm, info, pk, chain, pattern, penalty, forced=None, no_batch=False, fo
     for j, d in enumerate(info):
         allowed = not (no_batch and d["role"] == "batch")
         # cost of ingredients bought per gram of dish: pantry leaves at their price; fresh leaves via packs below;
-        # '_veg_median' leaves at the chain's median vegetable price
-        c_pantry = sum(g * mm.c[mm.keys.index(k)] for k, g in d["leaves"].items()
-                       if k != "_veg_median" and kind[mm.keys.index(k)] == "pantry") + d["leaves"].get("_veg_median", 0) * vegmed
+        # vegetables sold per piece at the chain's median vegetable price
+        c_pantry = sum(g * (vegmed if D.is_piece(k) else mm.c[mm.keys.index(k)]) for k, g in d["leaves"].items()
+                       if D.is_piece(k) or kind[mm.keys.index(k)] == "pantry")
         add(("G", j), c_pantry, 0, 0, np.inf)
         add(("k", j), 0.0, 1, 0, 7 if allowed else 0)
         add(("z", j), 0.0, 1, 0, 1 if allowed else 0)
@@ -208,7 +208,7 @@ def build(mm, info, pk, chain, pattern, penalty, forced=None, no_batch=False, fo
     # vegetables and fruit (g/week): direct + vegetable ingredients of dishes
     vegc = {var[("y", i)]: 100 for i in active if mm.groups[i] == "veg" and i in direct}
     for j, d in enumerate(info):
-        share = sum(g for k, g in d["leaves"].items() if k == "_veg_median" or mm.groups[mm.keys.index(k)] == "veg")
+        share = sum(g for k, g in d["leaves"].items() if D.is_piece(k) or mm.groups[mm.keys.index(k)] == "veg")
         if share:
             vegc[var[("G", j)]] = 100 * share
     vegc[var[("b", "veg_250")]] = 7 * 250
@@ -279,6 +279,16 @@ def most_of(mm, info, pk, chain, i, pattern="brunch", strictness="medium", no_ba
     return None if r.x is None else float(r.x[v]) * 100 / 7
 
 
+def piece_use(info, G):
+    """{piece key: 100 g a week} of the vegetables sold per piece in the week's dinners; G(j) = 100 g of dish j a week."""
+    use = {}
+    for j, d in enumerate(info):
+        for k, g in d["leaves"].items():
+            if D.is_piece(k):
+                use[k] = use.get(k, 0.0) + g * G(j)
+    return {k: v for k, v in use.items() if v > 1e-4}
+
+
 # ---------------- report ----------------
 out = []
 def p(s=""):
@@ -338,11 +348,10 @@ def week_report(mm, pk, lay, title):
             n, L = round(val(lay, ("n", i))), lay["kind"][i]
             rows_.append((n * eur / L, f"| {prod} ({pg:.0f} g) | {P.label(mm.keys[i])} | {n} every "
                           f"{'week' if L == 1 else f'{L} weeks'} | {n*eur/L:.2f} |"))
-    vm = sum(d["leaves"].get("_veg_median", 0) * val(lay, ("G", j)) for j, d in enumerate(info))
-    if vm > 1e-4:
-        vegmed = D.veg_median(D.catalog(CHAIN)) or 0
-        rows_.append((vm * vegmed, f"| (vegetables sold per piece: celery, cucumber, courgette ...) | dish "
-                      f"ingredients | {vm*100:.0f} g/week | {vm*vegmed:.2f} |"))
+    vegmed = D.veg_median(D.catalog(CHAIN)) or 0
+    for k, vm in piece_use(info, lambda j: val(lay, ("G", j))).items():
+        rows_.append((vm * vegmed, f"| {D.piece_name(k, dutch=True)}, sold per piece (priced at the median vegetable) | "
+                      f"{D.piece_name(k)} | {vm*100:.0f} g/week | {vm*vegmed:.2f} |"))
     for _, s in sorted(rows_, key=lambda t: -t[0]):
         p(s)
     p()

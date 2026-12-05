@@ -144,7 +144,7 @@ st.markdown(
     "- **Everything else** counts as on the label: no Dutch or EFSA norm gives a factor for pills. Magnesium oxide is "
     "said to be absorbed worse than citrate, but there is no agreed number.\n\n"
     "Supplements have no cap of their own: the nutrient maximums (vitamin D 100 µg, zinc 25 mg, retinol 3000 µg ...) "
-    "bound them, as for food. The realistic week takes them in whole units a week.")
+    "bound them, as for food. Your week (plan mode) takes them in whole units a week.")
 counted = [{"supplement": S.name(k), **r} for k in S.SUPP for r in S.counted(k)[1]]
 ui.table(pd.DataFrame(counted), "supplements_counted",
          fmt={"label": "{:g}", "factor": "{:.3g}", "counted": "{:.4g}"},

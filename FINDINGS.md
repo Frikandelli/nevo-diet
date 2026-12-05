@@ -41,7 +41,7 @@ snapshot of 2026-10-30, Voedingscentrum 2025 norms).
 - **Dutch food words learned from the matcher:** *boerenkaas* is raw-milk cheese (NEVO "Kaas rauwmelkse");
   *veldertjes* are young marrowfat peas ("Kapucijners jonge"); *hoofdkaas* is *zure zult*.
 - **RIVM's terms:** use only unchanged, cite the exact reference line, don't charge for it. So the NEVO
-  files stay unchanged (and aren't in this repository), and suspicious values are overridden by *model rules* in code, never by editing data.
+  files stay unchanged, and suspicious values are overridden by *model rules* in code, never by editing data.
 
 ## The price data (Checkjebon, 2026-10-30)
 
@@ -555,3 +555,40 @@ Pure LP at Albert Heijn, no cost per food, supermarket prices of 2026-11-09, dru
   supplement; the multivitamin's magnesium oxide and the PLUS calcium-magnesium-zinc tablet are where it comes from.
 - **The default plans didn't move:** the vitamin D tablet's price is the same €4.99 for 300 (AH Care and PLUS tie), and
   `lp.load()` without a pills setting gives every report's plan to the cent.
+
+## This week: a week of recipes (2026-11-13)
+
+- **Eating it as meals costs €0.19-0.29 a day more than the raw diet** at AH: average man €1.55 → €1.74 a day
+  (+€1.33 a week), average woman €1.80 → €2.08, active man €1.60 → €1.88, and a vegan week with every priced supplement
+  €1.40 → €1.69. That's the price of normal portions in recipes instead of 390 g of loose wholemeal flour a day.
+- **At least 3 different dinners is free for three of the four:** their cheapest week already has 3 or 4. The active man's
+  costs €0.07 a day more (€1.88 → €1.95), because his cheapest week leans on fewer dinners.
+- **Pancakes are in every cheapest week:** wholemeal flour, milk or soy drink and half an egg are the cheapest dinner
+  there is. The other dinners vary: Dutch macaroni, fried rice and vegetable soup for the average man; noodles and pita
+  for the average woman; curry and dal for the active man; dal and lentil soup for the vegan week.
+- **Without a price on loose food, recipes don't happen.** With top-ups at their real price the cheapest "week of
+  recipes" had every meal at its smallest portion (100 g of yoghurt for breakfast) and 155 g of loose peanuts, 142 g of
+  oats and 119 g of bread a day on top. Counting top-ups at twice their price puts the food back in the meals; what's
+  left on top is the vitamin D tablet and a few grams of linseed or herring.
+- **One food per slot is enough for the suggestion.** Letting the MILP choose among 5 foods per slot ran into a 40 s
+  limit and found a week €0.01 a day cheaper than the best food per slot (5 s); a local search afterwards, trying the
+  next three foods per slot with the LP (8 ms each), closes most of that.
+- **Every cheapest dinner takes the full 3 g of iodised salt** the salt slot allows: iodine is one of the limits that
+  set the price. It saves less than a tenth of a cent a day, though: without the salt the week costs the same.
+- **Liver sausage is the cheapest bread topping,** and 6 slices of it a day is already too much retinol: the first
+  impossible week the page had to explain.
+
+## Plan mode (2026-11-13)
+
+- **The till costs 15% more than what you eat:** the average man's week at AH is €12.18 eaten and €14.03 at the till in
+  whole packs (fresh packs bought every week or every few weeks, pantry packs spread over the weeks they last).
+- **Eating out one evening makes the week dearer, not cheaper:** with Friday out the week went from €12.18 to €12.42.
+  The six dinners at home still have to bring every vitamin and mineral, and only a third of a day's calories comes off
+  the target, so a cheap dinner (pancakes) is gone while its nutrients still have to be bought elsewhere.
+- **The till and what you eat can move apart:** swapping Monday's soy drink for semi-skimmed milk in the pancakes kept
+  what you eat at €12.18 a week but raised the till price from €14.03 to €15.90: the long-life soy drink is a pantry
+  pack that lasts, fresh milk is bought every week. The grid and ⇄ compare what you eat (the solver plans on it), so the
+  till tile is the one to watch for this.
+- **The cheapest chain to eat from isn't the cheapest to shop at:** the average man's suggested week (made at Albert
+  Heijn) costs €11.87 a week eaten at Dekamarkt against €12.18 at Albert Heijn, but €14.71 at Dekamarkt's till against
+  €14.03 at Albert Heijn's: Dekamarkt's packs fit the week worse. Plan mode's *cheapest chain* ranks by the till.

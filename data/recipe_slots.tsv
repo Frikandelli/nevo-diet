@@ -1,0 +1,188 @@
+recipe	slot	role	choices	optional	per
+sandwiches	Bread	bread	@bread | kind:crispbread and crackers		
+sandwiches	Spread	spread	@spread	yes	Bread
+sandwiches	Topping	topping	@topping		Bread
+sandwiches	Second topping	topping	@topping	yes	Bread
+porridge	Oats	cereal	@cereal		
+porridge	Milk	milk	@milk		
+porridge	Fruit	fruit	@fruit	yes	
+porridge	Seeds or nuts	nuts	@nuts	yes	
+yoghurt_bowl	Yoghurt or quark	dairy	@dairy		
+yoghurt_bowl	Muesli or oats	cereal	@cereal	yes	
+yoghurt_bowl	Fruit	fruit	@fruit	yes	
+yoghurt_bowl	Nuts	nuts	@nuts	yes	
+snacks	Fruit	fruit	@fruit	yes	
+snacks	Nuts	nuts	@nuts	yes	
+snacks	Milk or drink	milk	@milk	yes	
+stamppot	Potatoes	carb	@potato		
+stamppot	Vegetables	veg	kind:cabbages | kind:leafy greens | kind:root vegetables | kind:onions, leek and garlic		
+stamppot	Protein	protein	@protein		
+stamppot	Milk	splash	@milk	yes	
+stamppot	Fat	fat	@fat		
+stamppot	Salt	salt	@salt	yes	
+potatoes_veg	Potatoes	carb	@potato		
+potatoes_veg	Vegetables	veg	@veg		
+potatoes_veg	Protein	protein	@protein		
+potatoes_veg	Fat	fat	@fat		
+potatoes_veg	Salt	salt	@salt	yes	
+pea_soup	Split peas	protein	@legume_dry		
+pea_soup	Vegetables	veg	kind:root vegetables | kind:onions, leek and garlic | n557 | n14		
+pea_soup	Potatoes	carb	@potato	yes	
+pea_soup	Meat	protein	@meat_extra	yes	
+pea_soup	Salt	salt	@salt	yes	
+brown_beans	Beans	protein	kind:beans		
+brown_beans	Potatoes or rice	carb	@potato | @rice		
+brown_beans	Onion & co	base	@base		
+brown_beans	Meat	protein	@meat_extra	yes	
+brown_beans	Apple sauce or gherkins	extra	n179 | n1182 | n132 | n131	yes	
+brown_beans	Fat	fat	@fat		
+brown_beans	Salt	salt	@salt	yes	
+pancakes	Flour	flour	@flour		
+pancakes	Milk	milk	@milk		
+pancakes	Egg	egg	@egg		
+pancakes	Fat	fat	@fat		
+pancakes	Topping	extra	kind:cheese | n1432 | n641 | n3002 | kind:apples and pears | kind:sugar, syrup and honey	yes	
+pancakes	Salt	salt	@salt	yes	
+pasta_tomato	Pasta	carb	@pasta		
+pasta_tomato	Tomatoes	sauce	@tomato		
+pasta_tomato	Onion & co	base	@base		
+pasta_tomato	Vegetables	veg	@veg		
+pasta_tomato	Protein	protein	@protein		
+pasta_tomato	Fat	fat	@fat		
+pasta_tomato	Cheese	cheese	@cheese	yes	
+pasta_tomato	Salt	salt	@salt	yes	
+minestrone	Vegetables	veg	@veg		
+minestrone	Pulses	protein	@legume		
+minestrone	Tomatoes	sauce	@tomato		
+minestrone	Pasta	carb	@pasta		
+minestrone	Onion & co	base	@base		
+minestrone	Fat	fat	@fat		
+minestrone	Cheese	cheese	@cheese	yes	
+minestrone	Salt	salt	@salt	yes	
+risotto	Rice	carb	@rice		
+risotto	Vegetables	veg	@veg		
+risotto	Onion & co	base	@base		
+risotto	Protein	protein	@protein	yes	
+risotto	Cheese	cheese	@cheese		
+risotto	Fat	fat	@fat		
+risotto	Salt	salt	@salt	yes	
+oven_pasta	Pasta	carb	@pasta		
+oven_pasta	Tomatoes	sauce	@tomato		
+oven_pasta	Vegetables	veg	@veg		
+oven_pasta	Protein	protein	@protein		
+oven_pasta	Cheese	cheese	@cheese		
+oven_pasta	Fat	fat	@fat	yes	
+oven_pasta	Salt	salt	@salt	yes	
+macaroni	Macaroni	carb	@pasta		
+macaroni	Protein	protein	@protein | kind:cold cuts		
+macaroni	Vegetables	veg	@veg		
+macaroni	Tomatoes	sauce	@tomato		
+macaroni	Onion & co	base	@base		
+macaroni	Cheese	cheese	@cheese	yes	
+macaroni	Fat	fat	@fat		
+macaroni	Salt	salt	@salt	yes	
+fried_rice	Rice	carb	@rice		
+fried_rice	Vegetables	veg	@veg		
+fried_rice	Protein	protein	@protein		
+fried_rice	Egg	egg	@egg	yes	
+fried_rice	Onion & co	base	@base		
+fried_rice	Fat	fat	@fat		
+fried_rice	Salt	salt	@salt	yes	
+noodles	Noodles	carb	@pasta		
+noodles	Vegetables	veg	@veg		
+noodles	Protein	protein	@protein		
+noodles	Onion & co	base	@base		
+noodles	Fat	fat	@fat		
+noodles	Salt	salt	@salt	yes	
+curry	Rice	carb	@rice | @grains		
+curry	Vegetables	veg	@veg		
+curry	Protein	protein	@protein		
+curry	Sauce	sauce	@creamy		
+curry	Onion & co	base	@base		
+curry	Fat	fat	@fat		
+curry	Salt	salt	@salt	yes	
+dal	Lentils	protein	@legume_dry		
+dal	Tomatoes	sauce	@tomato		
+dal	Onion & co	base	@base		
+dal	Rice or bread	carb	@rice | @flatbread		
+dal	Greens	veg	kind:leafy greens | kind:cabbages	yes	
+dal	Fat	fat	@fat		
+dal	Salt	salt	@salt	yes	
+chana	Chickpeas	protein	kind:chickpeas | kind:beans		
+chana	Tomatoes	sauce	@tomato		
+chana	Onion & co	base	@base		
+chana	Rice or bread	carb	@rice | @flatbread		
+chana	Vegetables	veg	@veg	yes	
+chana	Fat	fat	@fat		
+chana	Salt	salt	@salt	yes	
+aloo	Potatoes	carb	@potato		
+aloo	Vegetables	veg	@veg		
+aloo	Tomatoes	sauce	@tomato		
+aloo	Onion & co	base	@base		
+aloo	Pulses	protein	@legume	yes	
+aloo	Fat	fat	@fat		
+aloo	Salt	salt	@salt	yes	
+chili	Beans	protein	kind:beans | kind:lentils		
+chili	Mince	protein	kind:minced meat | tofu | n5573	yes	
+chili	Tomatoes	sauce	@tomato		
+chili	Vegetables	veg	@veg		
+chili	Rice	carb	@rice		
+chili	Onion & co	base	@base		
+chili	Fat	fat	@fat		
+chili	Salt	salt	@salt	yes	
+burrito_bowl	Rice	carb	@rice		
+burrito_bowl	Beans	protein	kind:beans | kind:chickpeas | kind:lentils		
+burrito_bowl	Vegetables	veg	@veg		
+burrito_bowl	Cheese	cheese	@cheese	yes	
+burrito_bowl	Yoghurt or cream	sauce	kind:yoghurt | n1808 | n812	yes	
+burrito_bowl	Fat	fat	@fat		
+burrito_bowl	Salt	salt	@salt	yes	
+wraps	Wraps	carb	@flatbread		
+wraps	Filling	protein	@protein		
+wraps	Vegetables	veg	@veg		
+wraps	Cheese	cheese	@cheese	yes	
+wraps	Fat	fat	@fat	yes	
+wraps	Salt	salt	@salt	yes	
+shakshuka	Eggs	protein	@egg		
+shakshuka	Tomatoes	sauce	@tomato		
+shakshuka	Vegetables	veg	@veg		
+shakshuka	Onion & co	base	@base		
+shakshuka	Bread	carb	@flatbread		
+shakshuka	Cheese	cheese	@cheese	yes	
+shakshuka	Fat	fat	@fat		
+shakshuka	Salt	salt	@salt	yes	
+couscous	Couscous	carb	@grains		
+couscous	Pulses	protein	@legume		
+couscous	Vegetables	veg	@veg		
+couscous	Fat	fat	@fat		
+couscous	Nuts or dried fruit	nuts	@nuts | kind:dried fruit	yes	
+couscous	Salt	salt	@salt	yes	
+lentil_soup	Lentils	protein	@legume_dry		
+lentil_soup	Vegetables	veg	kind:root vegetables | kind:onions, leek and garlic		
+lentil_soup	Potatoes	carb	@potato	yes	
+lentil_soup	Bread	carb	@flatbread	yes	
+lentil_soup	Fat	fat	@fat		
+lentil_soup	Salt	salt	@salt	yes	
+omelette	Eggs	protein	@egg		
+omelette	Vegetables	veg	@veg		
+omelette	Potatoes or bread	carb	@potato | @bread		
+omelette	Cheese	cheese	@cheese	yes	
+omelette	Fat	fat	@fat		
+omelette	Salt	salt	@salt	yes	
+traybake	Potatoes	carb	@potato		
+traybake	Vegetables	veg	@veg		
+traybake	Protein	protein	@protein		
+traybake	Fat	fat	@fat		
+traybake	Salt	salt	@salt	yes	
+veg_soup	Vegetables	veg	@veg		
+veg_soup	Pulses	protein	@legume	yes	
+veg_soup	Bread	carb	@bread		
+veg_soup	Cheese	cheese	@cheese	yes	
+veg_soup	Fat	fat	@fat	yes	
+veg_soup	Salt	salt	@salt	yes	
+pita	Pita	carb	@flatbread		
+pita	Filling	protein	n5547 | @legume | n3207		
+pita	Vegetables	veg	@veg		
+pita	Yoghurt	sauce	kind:yoghurt	yes	
+pita	Fat	fat	@fat	yes	
+pita	Salt	salt	@salt	yes	

@@ -20,7 +20,7 @@ Based on data from NEVO online version 2025/9.0, RIVM, Bilthoven and other data 
 | **Energy equations** | Henry 2005; Schofield 1985 | via Gezondheidsraad 2022/19 | Cited | Resting energy from weight (and height), times the activity level |
 | **Supplements** | labels and drugstore prices of 2026-11-09; supermarket prices from the snapshot | product pages of PLUS, De Online Drogist, Vitaminstore; Checkjebon | Copied by hand, with the source per row | 28 vitamin and mineral pills, oils and psyllium the plan may use, as counted by the norms (see Supplements below). By default only the vitamin D 25 µg tablet |
 
-The NEVO files aren't in this repository: RIVM's terms don't allow redistributing them. Request the dataset from
+The NEVO files aren't in the public repository: RIVM's terms don't allow redistributing them. Request the dataset from
 RIVM (rivm.nl → NEVO online → request dataset); the app asks for the zip on first start, or run
 `python3 setup_data.py path/to/the.zip`. It puts the two files the code reads in `data/nevo/`, unchanged. The Checkjebon snapshot and the
 USDA files aren't in git either: `fetch_prices.py` downloads the newest snapshot, and the USDA files are only needed to
@@ -85,7 +85,8 @@ rebuild the derived tables, which are committed.
 - **Dishes** (`dishes.py`): a NEVO dish counts only if every ingredient of its recipe has a price at the chain (water,
   herbs and spices are free). The dish's nutrients are NEVO's own values for the dish; the ingredients only give the
   price and the shopping list. Ingredients sold per piece or not at all are priced through a stand-in from the same
-  food family, and the Dishes page names every stand-in.
+  food family, and the Dishes page names every stand-in. A vegetable sold only per piece is priced at the chain's median
+  vegetable price and is on the shopping list under its own name.
 - **Categories and allergies** (`categories.py`): worked out from NEVO's food group, the food's name and its recipe, and
   for allergies also from the real product names. When in doubt a food goes out. It is not allergen data, and not a
   guarantee.
@@ -116,7 +117,7 @@ rebuild the derived tables, which are committed.
   so with a ⚠.
 - **Which ones the plan may use:** only the vitamin D 25 µg tablet by default (as before), the ones you tick, every one
   with a price, or every one. An exact amount (per day or per week) fixes it. No supplement has a cap of its own; the
-  nutrient maximums bound them, as for food. The realistic week takes them in whole tablets a week.
+  nutrient maximums bound them, as for food. Your week (plan mode) takes them in whole tablets a week.
 - **How a label is counted** (model rules). The norms assume food, so a pill is converted to what it is worth as food:
   - *folic acid* ×1.7 as folate, the dietary folate equivalents of
     [EFSA 2014](https://www.efsa.europa.eu/en/efsajournal/pub/3893); methylfolate the same
@@ -137,6 +138,57 @@ rebuild the derived tables, which are committed.
   - *everything else* ×1: no Dutch or EFSA norm gives a factor for pills. Magnesium oxide is said to be absorbed worse
     than citrate, but there is no agreed number, so the page only shows the form. The ~9 kcal of oil in a capsule is
     left out; a fizzy multivitamin's sodium isn't on its label and isn't counted.
+
+## Recipes and portions (plan mode)
+
+`week.py`, `data/recipes.tsv`, `data/recipe_slots.tsv`, `data/recipe_sets.tsv`, `data/portions.tsv`.
+
+- **Recipes:** 30 templates written by Claude: 26 dinners (Dutch, Italian, Indonesian, Indian, Mexican, Middle Eastern,
+  Turkish) and 4 for the day (sandwiches, porridge, a yoghurt or quark bowl, fruit and nuts). A template gives the main
+  parts and one line on how, not a full method. Each part is a *slot* (carb, vegetables, protein, fat, salt ...) that
+  takes one food from a list of single foods, kinds (`kinds.py`) and catalog groups; the named lists are in
+  `recipe_sets.tsv` (`@veg` is any vegetable but pickles). No nutrient value comes from a template: a slot holds a
+  catalog food, counted like any other (NEVO, cooked or raw as the cook ticks say), so a different food gives the dish
+  different nutrients. NEVO's own dishes stay on the Dishes page.
+- **Portions:** a slot food gets a low, usual and high amount from the first rule in `portions.tsv` that fits its role
+  and the food (catalog group and NEVO name). The unit weights are from [RIVM Portie-online](https://portie-online.rivm.nl)
+  (looked up 2026-11-13): a slice of bread 35 g; halvarine for one slice 3 g thin, 6 g normal, 9 g thick; peanut butter
+  for one slice 20 g; Gouda for one slice 20 g with a cheese slicer, 30 g with a knife; a medium egg 50 g; a medium
+  potato, boiled and peeled, 70 g; a glass of milk 200 ml; oat flakes for a deep plate 40 g; a handful of peanuts 25 g;
+  a tablespoon of oil 10 g, of butter 13 g, of grated cheese 10 g; a medium banana or orange without peel 130 g. The
+  ranges around them are Claude's estimates, marked so in the file. Amounts are grams as bought, as everywhere in the
+  model (dry pasta, raw potatoes, dried lentils).
+- **Herbs and spices** are free and not counted (a few grams). **Salt** is a slot of its own in savoury dinners, so it
+  counts towards the sodium maximum (and iodised salt towards iodine). Stock cubes and soy sauce aren't in the catalog;
+  the recipes say to count them in the salt slot.
+- **A week:** breakfast, lunch and snacks (the same every day) and seven dinners. The norms are per day on average, so a
+  dinner counts for 1/7 of a day and a daily meal for a whole one. Evenings with the same dinner get the same amounts.
+  A daily meal you switch off is simply not eaten. An evening out (model rule) lowers the week's energy target, minimum
+  and maximum, by a third of a day's (a typical dinner, Claude's estimate); every other limit is still met by the
+  meals at home. My foods are eaten on top of the meals, a fixed amount.
+- **Prices:** *this week* is what you eat, the grams at the chain's price per 100 g, as in pure mode. *At the till* is
+  whole packs: fresh food (as `plan.shelf` says) bought every week, or every 2 or 4 weeks if it keeps, as many packs as
+  that takes; pantry food one pack every so many weeks, its price spread over them. Supplements in whole tablets a week
+  (a small integer program after the LP).
+- **Still to add (top-ups):** any food in any amount on top of the meals, except foods nobody eats as they are (flour,
+  starch, bakery mixes, sugar and syrup, salt, yeast, oil, butter, margarine). Model rule: the solver counts a top-up at
+  twice its price, so the meals carry the food; without it, the cheapest week is every meal at its smallest portion plus
+  150 g of loose peanuts and oats a day. Supplements count at their price. Every price shown is the real one.
+- **The suggestion:** a mixed-integer program picks the recipe for each meal, how many evenings each dinner gets (at
+  least 3 different ones by default), the food in each slot and the amounts. To stay fast (a few seconds) it considers
+  only the best food per slot, by reduced cost in the plain cheapest diet; then it tries the three next-best foods in
+  every slot one at a time and keeps each swap that makes the week cheaper. Meals you changed stay as they are.
+- **The combination grid** of two slots of a meal: the 8 foods of each slot that are cheapest on their own (the ⇄
+  list), plus the ones the meal has now, crossed: one LP per pair, amounts left to the solver.
+- **Better changes:** in every meal (the evenings with the same dinner together) and slot, the 3 foods with the lowest
+  reduced cost at the week's duals, each solved, the ones that save money listed; and for protein and fruit slots the
+  two cheapest meats, fish and fresh fruits at their usual portion, locked, as "costs a bit more" ideas.
+- **+€ a week** in ⇄, the grid and better changes is what you eat (as the solver plans), not the till price.
+- **Your own recipes** are copies of the templates you change in the app: the same fields, saved on your computer
+  (`~/.config/nevo-diet/recipes.json`). A part's foods use the same lists as the templates (groups, kinds, single
+  foods); a recipe that misses something (a name, a meal, a part's foods, a portion size for a food in its kind of
+  part) can't be saved. A meal whose recipe you delete gets the first recipe for that meal, and the page says so.
+- **Your week** is saved on your computer (`~/.config/nevo-diet/week.json`), not in the repository.
 
 ## Limits and profiles
 

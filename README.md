@@ -36,15 +36,15 @@ hand it out, so it isn't in this repo:
 ## The app
 
 The **sidebar** on every page holds what to solve, in six numbered steps: who eats (profile), calories and protein
-(with your body for the estimates), where you shop (chain), kind of plan (pure LP or a realistic week of meals, with a
-Solve button), the cost per food, and which supplements the plan may use (set on the Supplements page); fruit, budget
-and the ≥ 3 chains switch are folded under *Optional*. The pages:
+(with your body for the estimates), where you shop (chain), kind of plan (the pure LP, or *plan*: your week of meals from
+recipes), the cost per food (pure mode), and which supplements the plan may use (set on the Supplements page); fruit,
+vegetables, budget and the ≥ 3 chains switch are folded under *Optional*. Every page follows the mode. The pages:
 
 | Page | What's there |
 |---|---|
-| **Plan** | The answer: €/day, the basket (pure) or the week's dinners, foods and shopping list (realistic), **My foods** (what you'll eat anyway), **Limits** (at most so much of a food or a whole kind; none by default), what that changes, and the nutrient check. ✗ a food or a whole kind (all pasta, all rice ...) right in the table, and put them back. Downloads: every table as CSV, the whole plan as a ZIP. |
-| **Nutrients** | Charts of what's in the diet: minimums met, maximums used, which food gives which vitamin and mineral, where the energy and macros come from, where the money goes; the full nutrient table. |
-| **Why this diet** | The LP explained through its dual: what each food is worth vs its price, what each food pays for (price split), what each limit costs (±10%), cost curves, wiggle room within 5%, what replaces what, the same diet at every chain. |
+| **Plan** | The answer. Pure: €/day and the basket. Plan mode: your week, a typical day and seven dinners from 30 recipe templates (carb, vegetables, protein, fat; herbs and spices free), starting from the cheapest suggestion and compared with the raw diet; change a recipe, a food or an amount (a slider in slices, eggs, glasses or grams locks it 🔒) and the rest is solved again; ⇄ lists every food a part could have with what the week would cost with it, a combination grid prices every pair of foods for two parts, *better changes* lists the single changes that save money (and a few that cost a bit more), and *My recipes* are copies you change; meals can be switched off (eating out); what's still missing, your week at every chain (or *cheapest chain* to follow the cheapest one), the shopping list in whole packs and the till price. Both: **My foods** (what you'll eat anyway), **Limits** (at most so much of a food or a whole kind; none by default), what that changes, and the nutrient check. ✗ a food or a whole kind (all pasta, all rice ...) right in the table, and put them back. Downloads: every table as CSV, the whole plan as a ZIP. |
+| **Nutrients** | Charts of what's in the diet (your week in plan mode, by food or by meal): minimums met, maximums used, which food gives which vitamin and mineral, where the energy and macros come from, where the money goes; the full nutrient table. |
+| **Why this diet** | The LP explained through its dual (your week's LP in plan mode): what each food is worth vs its price, what each food pays for (price split), what each limit costs (±10%), cost curves, wiggle room within 5%, what replaces what, the same diet at every chain. |
 | **Foods** | All foods with prices and nutrients: ✗ to leave one out, whole kinds, a *cook* tick per food, allergy and category ticks. |
 | **Supplements** | 28 vitamin and mineral pills, oils and psyllium with their cheapest price (supermarkets and drugstores), what each would save, and which ones the plan may use: only vitamin D by default, the ticked ones, every priced one, or all (no price = free ⚠). Your own prices and exact amounts. How each label is counted (folic acid ×1.7, B12 by dose ...). |
 | **Dishes** | NEVO's dishes priced from their recipes at the chain, with ingredients and stand-ins. |
@@ -55,7 +55,7 @@ and the ≥ 3 chains switch are folded under *Optional*. The pages:
 | **Settings** | Start over, reset the cook ticks, the solution cache (500 MB, least recently used out first), fetch new prices. |
 
 Settings and exclusions are saved per computer in `~/.config/nevo-diet/settings.json`, own profiles in
-`~/.config/nevo-diet/profiles.json`, solutions in `~/.cache/nevo-diet`: none of it in git. `python3 test_app.py` checks
+`~/.config/nevo-diet/profiles.json`, your week and own recipes in `~/.config/nevo-diet/week.json` and `recipes.json`, solutions in `~/.cache/nevo-diet`: none of it in git. `python3 test_app.py` checks
 that every page renders in many settings (about 5 minutes with a warm cache, longer the first time); it needs the
 dataset.
 
@@ -72,6 +72,7 @@ dataset.
 | `supplements.py` | Supplements: labels → what the norms count (absorption rules), prices per shop, which ones the plan may use; run it to refresh their supermarket prices. |
 | `profiles.py`, `cooking.py`, `categories.py`, `kinds.py` | Profile → limits; cooked or raw per food; the category and allergy ticks; kinds of food (wheat flour, pasta, rice ...). |
 | `explain.py` | Duality: the price split, the removal tree, dropping one limit at a time. |
+| `week.py`, `weekpage.py` | Plan mode: recipe templates with slots, the week's LP around your locks, the suggestion (a MILP), what each alternative costs; the week on the Plan page. |
 | `plan.py`, `meals.py`, `dishes.py` | Whole packs at one chain; a week of meals; NEVO dishes priced from their recipes. |
 | `expand.py`, `catalog.py`, `amino.py`, `price.py`, `fetch_prices.py` | Building the data: products → NEVO foods → the catalog; amino acids; prices. |
 | `run.py`, `compare.py`, `sensitivity.py` | The reports. |
@@ -103,7 +104,12 @@ Files you edit by hand (every change with a reason in the file):
 - `data/supplements.tsv`: the supplements: label amounts per tablet, capsule or spoon, form, source and date.
 - `data/supplement_prices.tsv`: who sells each supplement: shop, product, units per pack, price, source (Checkjebon or
   the shop's website) and date.
-- `data/dinners.tsv`: which NEVO dishes count as dinners (quick or batch, hands-on minutes; the starch side column is no longer used).
+- `data/dinners.tsv`: which NEVO dishes `meals.py` (the old realistic week, now a report only) uses as dinners.
+- `data/recipes.tsv`, `data/recipe_slots.tsv`, `data/recipe_sets.tsv`: the recipe templates of plan mode:
+  per recipe its meals, cuisine, one line on how and the spices; per slot its role, the foods it may take (foods,
+  `kind:`, `group:`, `@set`, `-` to take one out) and whether it's optional or per slice of another slot.
+- `data/portions.tsv`: the low, usual and high amount per slot role and food (first rule that fits), with the unit
+  weights from RIVM Portie-online and the ranges marked as estimates.
 - `data/kinds.tsv`: the kinds of food you can leave out at once (wheat flour, pasta and noodles, rice ...): rules on the
   food group and NEVO name, first match wins (`python3 kinds.py` lists every kind with its foods).
 
@@ -141,6 +147,6 @@ python3 search.py nevo 'kool'     # find NEVO codes;  python3 search.py price 'k
   B12 by dose, iron 10% absorbed); only the vitamin D tablet by default, the rest on the Supplements page. No caps of
   their own; magnesium from pills has EFSA's 250 mg maximum.
 - No food has a limit of its own. Your own limits on a food or a kind are extra rows ("at most so many grams of these
-  foods together"), counting dinner ingredients in the realistic week.
+  foods together"), counting what's in your meals in plan mode.
 - Your own foods are bounds: at least the amount, or exactly it.
 - Ignored: promotions, taste in the pure plan, absorption interactions within a meal, and phytate (NEVO has no data).

@@ -136,6 +136,32 @@ def substitute(code, cat):
     return fam[len(fam) // 2], "family median"
 
 
+# A vegetable the chain only sells per piece (no weight, so no price per 100 g) gets its own leaf key, PIECE + the
+# NEVO code you buy (the raw one for a cooked ingredient), priced at the chain's median vegetable price.
+PIECE = "_veg:"
+
+
+def is_piece(k):
+    return k.startswith(PIECE)
+
+
+def raw_vegetable(code):
+    """The raw vegetable you buy for a cooked one with no exact raw partner ("Komkommer gekookt" -> the closest
+    "Komkommer ... rauw"), else the code itself. Only for naming: vegetables have 1 g raw per g cooked."""
+    import difflib
+    name = DUTCH.get(code, "")
+    if not COOKED_WORD.search(name):
+        return code
+    fam = [c for c, n in DUTCH.items() if head(n) == head(name) and n.endswith(" rauw")
+           and NEVO[c]["Food group"] == "Vegetables"]
+    return max(fam, key=lambda c: difflib.SequenceMatcher(None, name, DUTCH[c]).ratio()) if fam else code
+
+
+def piece_name(k, dutch=False):
+    code = k[len(PIECE):]
+    return DUTCH[code] if dutch else NEVO[code]["Engelse naam/Food name"]
+
+
 def veg_median(cat):
     p = sorted(v[1] for c, v in cat.items() if c in NEVO and NEVO[c]["Food group"] == "Vegetables" and v[2] == 1.0)
     return p[len(p) // 2] if p else None
@@ -165,8 +191,9 @@ def expand(code, share, cat, leaves, missing, subs, depth=0):
         leaves[k] += share * (raw[1] if raw else 1.0) * per
         return
     if NEVO.get(code, {}).get("Food group") == "Vegetables" and veg_median(cat):
+        buy = raw[0] if raw else raw_vegetable(code)
         subs[name] = "median vegetable price (sold per piece only)"
-        leaves["_veg_median"] += share
+        leaves[PIECE + buy] += share * (raw[1] if raw else 1.0)
         return
     missing[name] += share
 
@@ -180,7 +207,7 @@ def price_dish(code, cat):
     if sum(missing.values()) - sum(minor.values()) > 1e-9:
         return None, dict(leaves), dict(missing), subs, minor
     price = {k: c / per for k, c, per in cat.values()}            # €/100 g bought of each key
-    price["_veg_median"] = veg_median(cat)
+    price.update({k: veg_median(cat) for k in leaves if is_piece(k)})
     return sum(g * price[k] for k, g in leaves.items()), dict(leaves), {}, subs, minor
 
 

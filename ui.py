@@ -61,6 +61,8 @@ SOURCES = {
     "cooking": "cooking losses from NEVO's cooked entries and USDA retention factors",
     "model": "the linear program in lp.py",
     "supplements": "supplement labels and prices from supermarket and drugstore websites and Checkjebon (data/supplements.tsv)",
+    "portions": "portion weights from RIVM Portie-online (data/portions.tsv)",
+    "week": "recipes and portions (data/recipes.tsv, data/portions.tsv) and your week's linear program (week.py)",
 }
 
 
@@ -177,27 +179,65 @@ def nutrient_summary(reqs, binding=()):
 
 
 # ---------------- the context: settings -> what to solve ----------------
+def ensure_week(ss, week_kw):
+    """Your week (plan mode): the one saved on this computer, else the cheapest suggestion at week_kw's chain (made
+    once, ~10 s). None when there's no saved week and no week is possible."""
+    if "week" not in ss:
+        ss.week = A.load_week()
+    if ss.week is None and week_kw:
+        with st.spinner("Putting together the cheapest week of recipes (about 10 s, only the first time) ..."):
+            s = A.week_suggest(**week_kw, variety=A.W.VARIETY)
+        if s["ok"]:
+            ss.week = {**s["week"], "variety": A.W.VARIETY, "max_repeat": 7, "units": True}
+            A.save_week(ss.week)
+    return ss.week
+
+
+def week_chain_kw(week_kw):
+    """week_kw without the chain: what appcore.week_chains takes."""
+    return {k: v for k, v in week_kw.items() if k != "chain"}
+
+
+def cheapest_week_chain(ss, pure_rank_kw):
+    """"Cheapest chain" in plan mode: your week as it is, priced at every chain, and the chain where what you eat costs
+    least. Without a week yet, the first suggestion is made at the chain where the pure diet is cheapest. When no chain
+    has a complete week (a lock that can't be met, say) the chain stays where it was. Returns (chain, week_chains)."""
+    if "week" not in ss:
+        ss.week = A.load_week()
+    start = ss.get("_auto_chain")
+    if start not in A.chains():         # the pure diet at every chain only when there's no week to rank yet
+        start = (A.chain_prices(**pure_rank_kw)["best"] if ss.week is None else None) or A.DEFAULTS["chain"]
+    kw = A.week_kw(pure_rank_kw, start)
+    week = ensure_week(ss, kw)
+    if week is None:
+        return start, None
+    rk = A.week_chains(**week_chain_kw(kw), week=week)
+    ss["_auto_chain"] = rk["best"] or start
+    return ss["_auto_chain"], rk
+
+
 class Ctx:
     """Everything the pages need from the sidebar settings. Built by app.py; solutions computed on first use."""
 
-    def __init__(self, ss, theme, person, chain, ranking, week_ranked, own, ex, flip, pure_rank_kw, week_kw, single):
+    def __init__(self, ss, theme, person, chain, ranking, own, ex, flip, pure_rank_kw, single):
         self.ss, self.theme, self.person, self.chain = ss, theme, person, chain
-        self.ranking, self.week_ranked = ranking, week_ranked
-        self.real = ss.mode == "realistic"
+        self.ranking = ranking
+        self.plan = ss.mode == "plan"
         self.own, self.own_keys, self.ex, self.flip = own, {o[0] for o in own}, ex, flip
-        self.pure_rank_kw, self.week_kw = pure_rank_kw, week_kw
+        self.pure_rank_kw = pure_rank_kw
         self.pills = pure_rank_kw.get("pills") or A.S.DEFAULT
         self.pure_kw = dict(chain=chain, **pure_rank_kw)
-        self.real_kw = dict(chain=chain, **week_kw)
-        # The plan the before-and-after compares with: the same one without your own foods. The category ticks stay on
-        # in both, unless the switch says otherwise or they're all there is to take away.
+        # Plan mode: your week at one chain (a week is bought at one shop; app.py resolves "cheapest" to one).
+        self.week_kw = A.week_kw(pure_rank_kw, chain) if chain in A.chains() else None
+        # The plan the before-and-after compares with (pure mode): the same one without your own foods. The category
+        # ticks stay on in both, unless the switch says otherwise or they're all there is to take away.
         drop = bool(ss.no_categories) and (ss.compare_ticks or not own)
-        self.compare_with = ("without your foods and category ticks" if own and drop else "without your foods" if own else
-                             "without your category ticks" if drop else None)
+        self.compare_with = None if self.plan else (
+            "without your foods and category ticks" if own and drop else "without your foods" if own else
+            "without your category ticks" if drop else None)
         base_cats = [] if drop else sorted(ss.no_categories)
         self.single = single        # the ✗ marks and the foods of the kinds left out
         self.base_pure_kw = {**self.pure_kw, "excluded": A.effective_excluded(single, base_cats), "own": []}
-        self.base_real_kw = {**self.real_kw, "no_cats": base_cats, "own": []}
         self.lp_kw = {k: v for k, v in self.pure_kw.items() if k != "food_cost"}      # the "why" charts: the plain LP
 
     @cached_property
@@ -208,39 +248,37 @@ class Ctx:
     def pure_base(self):
         return A.pure(**self.base_pure_kw) if self.compare_with else None
 
-    @property
-    def solved(self):
-        """The realistic week is in the cache (and so is the one to compare with): no Solve needed."""
-        return (self.week_ranked and A.realistic.is_cached(**self.real_kw)
-                and (not self.compare_with or A.realistic.is_cached(**self.base_real_kw)))
+    def week(self):
+        """Your week (plan mode): the one saved on this computer, else the cheapest suggestion (made once, ~10 s)."""
+        return ensure_week(self.ss, self.week_kw)
 
     @cached_property
-    def R(self):
-        ok = self.real and self.week_ranked and A.realistic.is_cached(**self.real_kw)
-        return A.realistic(**self.real_kw) if ok else None
-
-    @cached_property
-    def R_base(self):
-        ok = self.real and self.week_ranked and self.compare_with and A.realistic.is_cached(**self.base_real_kw)
-        return A.realistic(**self.base_real_kw) if ok else None
+    def W(self):
+        """Your week as plan mode shows it (appcore.week_view); None in pure mode or when there's no week at all."""
+        if not self.plan or not self.week_kw:
+            return None
+        wk = self.week()
+        return A.week_view(self.week_kw, wk) if wk else None
 
     @property
     def src(self):
-        """The diet the nutrient charts describe: the realistic week once it's solved, else the pure LP."""
-        return self.R if (self.real and self.R and self.R["ok"]) else self.pure
+        """The diet the charts describe: your week in plan mode (when it meets every limit), else the pure LP."""
+        return self.W if (self.plan and self.W and self.W["ok"]) else self.pure
 
     @property
     def src_tag(self):
-        return "realistic week" if self.src is self.R else "pure LP"
+        return "your week" if self.src is self.W else "pure LP"
+
+    @property
+    def per(self):
+        """Money in the charts: per week for your week, per day for the pure LP."""
+        return "week" if self.src is self.W else "day"
 
     def describe(self):
         """The settings in words, for page headers and the export's README."""
         ss = self.ss
-        bits = [A.profiles().get(ss.profile, ss.profile), chain_name(self.chain),
-                "realistic week" if self.real else "pure LP"]
-        if self.real:
-            bits.append(f"{ss.strictness}, {ss.pattern}" + (", batch cooking" if ss.batch else ""))
-        if ss.food_cost:
+        bits = [A.profiles().get(ss.profile, ss.profile), chain_name(self.chain), "plan: your week" if self.plan else "pure LP"]
+        if ss.food_cost and not self.plan:
             bits.append(f"€{ss.food_cost:.2f} per food")
         if ss.food_limits:
             bits.append(f"{len(ss.food_limits)} limit{'s' if len(ss.food_limits) > 1 else ''} on foods")
@@ -336,11 +374,17 @@ def plan_zip(c):
     ss, src = c.ss, c.src
     buf = io.BytesIO()
     files = {}
-    if src is c.R:
-        files["dinners.csv"] = pd.DataFrame(c.R["dinners"])
-        files["eaten_as_such.csv"] = pd.DataFrame(c.R["direct"]).drop(columns=["key", "raw_warn", "at_limit"], errors="ignore")
-        files["shopping_list.csv"] = pd.DataFrame(c.R["shop"])
-        files["rules_bent.csv"] = pd.DataFrame(c.R["bent"], columns=["rule", "saving_day"])
+    if src is c.W:
+        files["meals.csv"] = pd.DataFrame([{"meal": ml["label"], "recipe": ml["name"], "off": ml["off"], "part": s_["slot"],
+                                            "food": s_["name"], "grams a serving": s_["total"], "locked": s_["lock"],
+                                            "€ a week": s_["eur_week"]}
+                                           for ml in src["meals"] for s_ in ml["slots"] if s_["food"]])
+        files["still_to_add.csv"] = pd.DataFrame(src["topups"]).drop(columns=["key"], errors="ignore")
+        if src["own"]:
+            files["my_foods.csv"] = pd.DataFrame(src["own"])
+        files["shopping_list.csv"] = pd.DataFrame(src["shopping"])
+        files["meal_x_vitamins_minerals.csv"] = pd.DataFrame(src["by_meal"])
+        files["meal_x_macros.csv"] = pd.DataFrame(src["macros_meal"])
     else:
         files["basket.csv"] = pd.DataFrame(c.pure["basket"]).drop(columns=["key", "raw_warn", "at_limit"], errors="ignore")
     files["nutrients.csv"] = pd.DataFrame(nutrient_rows(src["reqs"], src.get("binding", ())))
@@ -352,10 +396,13 @@ def plan_zip(c):
         f"nevo-diet plan, exported {date.today().isoformat()}",
         "",
         f"Settings: {c.describe()}",
-        f"Cost: €{src['cost']:.2f} a day, €{7 * src['cost']:.2f} a week (the cost per food, if any, is not included).",
+        (f"Cost: €{src['cost_week']:.2f} a week as eaten, €{src['till_week']:.2f} a week at the till in whole packs."
+         if src is c.W else
+         f"Cost: €{src['cost']:.2f} a day, €{7 * src['cost']:.2f} a week (the cost per food, if any, is not included)."),
         "",
         "Files: one CSV per table (comma-separated, UTF-8; the last line of each is a '#' comment with the NEVO",
-        "reference). settings.json has every setting, so the plan can be made again in the app.",
+        "reference). settings.json has every setting, so the plan can be made again in the app"
+        + ("; week.json is your week (put it in ~/.config/nevo-diet/ to load it)." if src is c.W else "."),
         "",
         f"Prices: Checkjebon snapshot {snapshot_date()} (MIT licence), cheapest product per food at the chain.",
         "Nutrient limits: data/requirements.tsv (Voedingscentrum 2025, Gezondheidsraad, EFSA, WHO); see SOURCES.md.",
@@ -368,13 +415,15 @@ def plan_zip(c):
     with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as z:
         z.writestr("README.txt", readme + "\n")
         z.writestr("settings.json", json.dumps(settings, indent=1, ensure_ascii=False) + "\n")
+        if src is c.W:
+            z.writestr("week.json", json.dumps(src["week"], indent=1, ensure_ascii=False) + "\n")
         for fname, df in files.items():
             z.writestr(fname, csv_bytes(df))
     return buf.getvalue()
 
 
 def limit_state_binding(result):
-    """{(requirement, side)} for the charts, from a pure LP result (None for the realistic week)."""
+    """{(requirement, side)} for the charts: the limits that set the price, from the pure LP or your week."""
     return {tuple(b) for b in result.get("binding_sides", ())} if "binding_sides" in result else None
 
 
